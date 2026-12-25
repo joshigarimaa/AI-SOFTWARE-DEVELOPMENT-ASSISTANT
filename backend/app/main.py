@@ -2,6 +2,7 @@
 from fastapi import FastAPI
 from dotenv import load_dotenv
 from sqlalchemy import text
+from app.api.routes.repository import router as repository_router
 from app.api.routes.github import router as github_router
 from app.api.routes.health import router as health_router
 from app.database.connection import engine
@@ -28,6 +29,7 @@ app = FastAPI(
 
 app.include_router(health_router)
 app.include_router(github_router)
+app.include_router(repository_router)
 
 
 @app.get("/")
