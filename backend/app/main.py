@@ -1,0 +1,35 @@
+
+from fastapi import FastAPI
+from dotenv import load_dotenv
+from app.api.routes.github import router as github_router
+from app.api.routes.health import router as health_router
+import os
+
+# Load environment variables
+load_dotenv()
+
+# Application configuration
+APP_NAME = os.getenv(
+    "APP_NAME",
+    "AI Software Development Assistant"
+)
+
+DEBUG = os.getenv("DEBUG", "False").lower() == "true"
+
+# Initialize FastAPI
+app = FastAPI(
+    title=APP_NAME,
+    description="An AI-powered assistant for software development using RAG, MCP, and AI Agents.",
+    version="1.0.0",
+    debug=DEBUG
+)
+
+app.include_router(health_router)
+app.include_router(github_router)
+
+@app.get("/")
+def home():
+    return {
+        "message": "Welcome to AI Software Development Assistant!",
+        "status": "Running"
+    }
