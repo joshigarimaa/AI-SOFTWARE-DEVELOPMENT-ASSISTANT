@@ -1,8 +1,10 @@
 
 from fastapi import FastAPI
 from dotenv import load_dotenv
+from sqlalchemy import text
 from app.api.routes.github import router as github_router
 from app.api.routes.health import router as health_router
+from app.database.connection import engine
 import os
 
 # Load environment variables
@@ -27,9 +29,30 @@ app = FastAPI(
 app.include_router(health_router)
 app.include_router(github_router)
 
+
 @app.get("/")
 def home():
     return {
         "message": "Welcome to AI Software Development Assistant!",
         "status": "Running"
     }
+
+
+@app.get("/database/health")
+def database_health():
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+
+        return {
+            "status": "healthy",
+            "database": "connected",
+            "message": "PostgreSQL connection successful"
+        }
+
+    except Exception as e:
+        return {
+            "status": "unhealthy",
+            "database": "disconnected",
+            "error": str(e)
+        }
