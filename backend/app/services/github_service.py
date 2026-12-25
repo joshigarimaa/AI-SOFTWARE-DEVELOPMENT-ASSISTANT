@@ -95,3 +95,27 @@ class GitHubService:
             "content": file.decoded_content.decode("utf-8"),
             "size": file.size
         }
+
+    
+    # Get repository issues
+    def get_repository_issues(self, repo_name: str):
+        user = self.github.get_user()
+        repo = user.get_repo(repo_name)
+
+        issues = repo.get_issues(state="open")
+
+        return [
+            {
+                "number": issue.number,
+                "title": issue.title,
+                "body": issue.body,
+                "state": issue.state,
+                "created_at": issue.created_at.isoformat(),
+                "updated_at": issue.updated_at.isoformat(),
+                "user": issue.user.login,
+                "url": issue.html_url
+            }
+            for issue in issues
+            if not issue.pull_request
+        ]
+
