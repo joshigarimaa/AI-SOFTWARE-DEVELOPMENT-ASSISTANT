@@ -91,3 +91,44 @@ def get_repository_issues(repo_name: str):
             status_code=500,
             detail=str(e)
         )
+
+
+@router.get("/github/repositories/{repo_name}/pull-requests")
+def get_repository_pull_requests(repo_name: str):
+    try:
+        github_service = GitHubService()
+        return github_service.get_repository_pull_requests(repo_name)
+
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=str(e)
+        )
+
+
+
+@router.get("/github/repositories/{repo_name}/branches")
+def get_repository_branches(repo_name: str):
+    try:
+        github_service = GitHubService()
+        return github_service.get_repository_branches(repo_name)
+
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=str(e)
+        )
+
+
+
+@router.get("/github/repositories/{repo_name}/commits")
+def get_repository_commits(repo_name: str):
+    try:
+        github_service = GitHubService()
+        return github_service.get_repository_commits(repo_name)
+
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=str(e)
+        )
