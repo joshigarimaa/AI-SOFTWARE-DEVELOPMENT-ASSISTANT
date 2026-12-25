@@ -63,3 +63,17 @@ def get_repository_contents(repo_name: str, path: str = ""):
             status_code=500,
             detail=str(e)
         )
+
+
+
+@router.get("/github/repositories/{repo_name}/file")
+def get_file_content(repo_name: str, file_path: str):
+    try:
+        github_service = GitHubService()
+        return github_service.get_file_content(repo_name, file_path)
+
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=str(e)
+        )
