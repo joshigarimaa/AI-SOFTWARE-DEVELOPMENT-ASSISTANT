@@ -96,7 +96,6 @@ class GitHubService:
             "size": file.size
         }
 
-    
     # Get repository issues
     def get_repository_issues(self, repo_name: str):
         user = self.github.get_user()
@@ -117,5 +116,62 @@ class GitHubService:
             }
             for issue in issues
             if not issue.pull_request
+        ]
+
+    # Get repository pull requests
+    def get_repository_pull_requests(self, repo_name: str):
+        user = self.github.get_user()
+        repo = user.get_repo(repo_name)
+
+        pull_requests = repo.get_pulls(state="open")
+
+        return [
+            {
+                "number": pr.number,
+                "title": pr.title,
+                "body": pr.body,
+                "state": pr.state,
+                "user": pr.user.login,
+                "head_branch": pr.head.ref,
+                "base_branch": pr.base.ref,
+                "created_at": pr.created_at.isoformat(),
+                "updated_at": pr.updated_at.isoformat(),
+                "url": pr.html_url
+            }
+            for pr in pull_requests
+        ]
+
+    # Get repository branches
+    def get_repository_branches(self, repo_name: str):
+        user = self.github.get_user()
+        repo = user.get_repo(repo_name)
+
+        branches = repo.get_branches()
+
+        return [
+            {
+                "name": branch.name,
+                "protected": branch.protected,
+                "commit_sha": branch.commit.sha
+            }
+            for branch in branches
+        ]
+
+        # Get repository commits
+    def get_repository_commits(self, repo_name: str):
+        user = self.github.get_user()
+        repo = user.get_repo(repo_name)
+
+        commits = repo.get_commits()
+
+        return [
+            {
+                "sha": commit.sha,
+                "message": commit.commit.message,
+                "author": commit.commit.author.name,
+                "date": commit.commit.author.date.isoformat(),
+                "url": commit.html_url
+            }
+            for commit in commits
         ]
 
