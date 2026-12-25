@@ -1,0 +1,97 @@
+
+import os
+from github import Github
+from dotenv import load_dotenv
+
+load_dotenv()
+
+
+class GitHubService:
+
+    def __init__(self):
+        self.github_token = os.getenv("GITHUB_TOKEN")
+
+        if not self.github_token:
+            raise ValueError("GitHub token is not configured")
+
+        self.github = Github(self.github_token)
+
+    # Get authenticated GitHub user
+    def get_user(self):
+        user = self.github.get_user()
+
+        return {
+            "username": user.login,
+            "name": user.name,
+            "public_repos": user.public_repos,
+            "followers": user.followers
+        }
+
+    # Get all accessible repositories
+    def get_repositories(self):
+        user = self.github.get_user()
+        repositories = user.get_repos()
+
+        return [
+            {
+                "name": repo.name,
+                "full_name": repo.full_name,
+                "description": repo.description,
+                "private": repo.private,
+                "url": repo.html_url,
+                "default_branch": repo.default_branch
+            }
+            for repo in repositories
+        ]
+
+    # Get repository details
+    def get_repository_details(self, repo_name: str):
+        user = self.github.get_user()
+        repo = user.get_repo(repo_name)
+
+        return {
+            "name": repo.name,
+            "full_name": repo.full_name,
+            "description": repo.description,
+            "private": repo.private,
+            "url": repo.html_url,
+            "default_branch": repo.default_branch,
+            "language": repo.language,
+            "stars": repo.stargazers_count,
+            "forks": repo.forks_count,
+            "open_issues": repo.open_issues_count
+        }
+
+    # Get repository files and folders
+    def get_repository_contents(self, repo_name: str, path: str = ""):
+        user = self.github.get_user()
+        repo = user.get_repo(repo_name)
+
+        contents = repo.get_contents(path)
+
+        return [
+            {
+                "name": item.name,
+                "path": item.path,
+                "type": item.type,
+                "size": item.size
+            }
+            for item in contents
+        ]
+
+    # Read individual file content
+    def get_file_content(self, repo_name: str, file_path: str):
+        user = self.github.get_user()
+        repo = user.get_repo(repo_name)
+
+        file = repo.get_contents(file_path)
+
+        if file.type != "file":
+            raise ValueError("The specified path is not a file")
+
+        return {
+            "name": file.name,
+            "path": file.path,
+            "content": file.decoded_content.decode("utf-8"),
+            "size": file.size
+        }
