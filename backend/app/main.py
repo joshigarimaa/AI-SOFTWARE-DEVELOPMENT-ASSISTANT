@@ -10,6 +10,7 @@ from app.api.routes.repository import router as repository_router
 from app.api.routes.github import router as github_router
 from app.api.routes.health import router as health_router
 from app.database.connection import engine
+from app.api.routes.rag import router as rag_router
 from app.api.routes.agent_execution import router as agent_execution_router
 from app.api.routes.conversation import router as conversation_router
 import os
@@ -42,6 +43,7 @@ app.include_router(document_router)
 app.include_router(issue_router)
 app.include_router(conversation_router)
 app.include_router(message_router)
+app.include_router(rag_router)
 
 @app.get("/")
 def home():
