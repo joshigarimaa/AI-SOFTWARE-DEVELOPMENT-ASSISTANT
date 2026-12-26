@@ -2,6 +2,7 @@
 from fastapi import FastAPI
 from dotenv import load_dotenv
 from sqlalchemy import text
+from app.api.routes.message import router as message_router
 from app.api.routes.issue import router as issue_router
 from app.api.routes.document import router as document_router
 from app.api.routes.code_file import router as code_file_router
@@ -38,6 +39,7 @@ app.include_router(code_file_router)
 app.include_router(document_router)
 app.include_router(issue_router)
 app.include_router(conversation_router)
+app.include_router(message_router)
 
 @app.get("/")
 def home():
