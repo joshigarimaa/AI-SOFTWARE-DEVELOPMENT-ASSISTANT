@@ -7,7 +7,7 @@ from app.database.models.document import Document
 from app.rag.ingestion import ingest_document
 from app.rag.retrieval import retrieve_similar_chunks
 from app.rag.vector_store import get_chunks_by_document
-
+from app.rag.qa_service import answer_question
 
 router = APIRouter(
     prefix="/rag",
@@ -20,6 +20,11 @@ class RAGSearchRequest(BaseModel):
     query: str = Field(min_length=1)
     top_k: int = Field(default=5, ge=1, le=20)
 
+
+# Request schema for RAG question answering
+class RAGQuestionRequest(BaseModel):
+    question: str = Field(min_length=1)
+    top_k: int = Field(default=5, ge=1, le=20)
 
 # POST /rag/ingest/{document_id}
 @router.post("/ingest/{document_id}")
@@ -121,3 +126,22 @@ def get_document_chunks(
             for chunk in chunks
         ]
     }
+
+# POST /rag/ask
+@router.post("/ask")
+def ask_question(
+    request: RAGQuestionRequest,
+    db: Session = Depends(get_db)
+):
+    try:
+        return answer_question(
+            db=db,
+            question=request.question,
+            top_k=request.top_k
+        )
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        )
