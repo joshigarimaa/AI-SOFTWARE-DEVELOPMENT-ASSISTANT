@@ -1,22 +1,42 @@
-from app.rag.github_ingestion import (
-    validate_github_file,
-    validate_supported_file
-)
 
-test_files = [
-    "README.md",
-    "app/main.py",
-    "app/services/github_service.py",
-    "config.yaml"
-]
+from app.rag.github_ingestion import filter_repository_files
 
-for file_path in test_files:
 
-    try:
-        validate_github_file(file_path)
-        validate_supported_file(file_path)
+def test_filter_repository_files():
 
-        print(f"{file_path}: ALLOWED")
+    test_files = [
+        {"path": "README.md"},
+        {"path": "app/main.py"},
+        {"path": "app/services/github_service.py"},
+        {"path": ".env"},
+        {"path": "config/secrets.pem"},
+        {"path": ".venv/lib/python/site.py"},
+        {"path": "node_modules/package/index.js"},
+        {"path": "__pycache__/main.pyc"},
+        {"path": "docs/guide.txt"},
+        {"path": "image.png"}
+    ]
 
-    except ValueError as error:
-        print(f"{file_path}: BLOCKED - {error}")
+    filtered_files = filter_repository_files(test_files)
+
+    allowed_paths = {
+        file["path"] for file in filtered_files
+    }
+
+    expected_paths = {
+        "README.md",
+        "app/main.py",
+        "app/services/github_service.py",
+        "docs/guide.txt"
+    }
+
+    assert allowed_paths == expected_paths
+
+    # Sensitive files must never be included
+    assert ".env" not in allowed_paths
+    assert "config/secrets.pem" not in allowed_paths
+
+    # Unsupported files must be excluded
+    assert "image.png" not in allowed_paths
+
+    print("\nGitHub file filtering test passed!")

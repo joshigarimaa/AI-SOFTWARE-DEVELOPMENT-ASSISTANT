@@ -29,7 +29,11 @@ class Repository(Base):
 
     html_url = Column(String(500), nullable=False)
 
+    # GitHub repository's default branch
     default_branch = Column(String(100), nullable=True)
+
+    # Branch currently selected for RAG indexing
+    indexed_branch = Column(String(100), nullable=True)
 
     is_private = Column(Boolean, default=False)
 
