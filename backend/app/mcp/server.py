@@ -1,11 +1,14 @@
 
 from fastmcp import FastMCP
+
 from app.services.github_service import GitHubService
+
 from app.mcp.filesystem_tools import (
     list_project_files as filesystem_list_project_files,
     read_project_file as filesystem_read_project_file,
     search_project_files as filesystem_search_project_files,
 )
+
 from app.mcp.git_tools import (
     git_status as execute_git_status,
     git_log as execute_git_log,
@@ -14,7 +17,17 @@ from app.mcp.git_tools import (
     git_show_commit as execute_git_show_commit,
 )
 
-# Initialize MCP server
+from app.mcp.test_execution import (
+    run_pytest as execute_pytest,
+    get_test_results as retrieve_test_results,
+    get_test_summary as retrieve_test_summary,
+)
+
+
+# ---------------------------------
+# INITIALIZE MCP SERVER
+# ---------------------------------
+
 mcp = FastMCP(
     name="AI Software Development Assistant"
 )
@@ -46,7 +59,9 @@ def get_project_capabilities():
         "RAG-based question answering",
         "LLM-powered responses",
         "Database management",
-        "MCP tool integration"
+        "MCP tool integration",
+        "Automated test execution",
+        "Test result reporting"
     ]
 
 
@@ -151,13 +166,7 @@ def read_github_file(repo_name: str, file_path: str):
 
 @mcp.tool()
 def search_code(query: str, top_k: int = 5):
-    """
-    Search indexed source code and documentation using semantic similarity.
-
-    Args:
-        query: Search query describing the code or concept.
-        top_k: Maximum number of results, between 1 and 20.
-    """
+    """Search indexed source code and documentation using semantic similarity."""
 
     if not query or not query.strip():
         return {"error": "Search query cannot be empty."}
@@ -207,15 +216,7 @@ def search_code(query: str, top_k: int = 5):
 
 @mcp.tool()
 def ask_codebase(question: str, top_k: int = 5):
-    """
-    Answer questions using indexed code and documentation.
-
-    Returns an answer along with source references.
-
-    Args:
-        question: Question about the indexed repository or documentation.
-        top_k: Maximum number of context chunks, between 1 and 20.
-    """
+    """Answer questions using indexed code and documentation."""
 
     if not question or not question.strip():
         return {"error": "Question cannot be empty."}
@@ -255,22 +256,13 @@ def ask_codebase(question: str, top_k: int = 5):
             db.close()
 
 
-
 # ---------------------------------
 # PROJECT FILESYSTEM TOOLS
 # ---------------------------------
 
 @mcp.tool()
 def list_project_files(directory: str = ".", max_results: int = 100):
-    """
-    List files inside the project repository.
-
-    Restricted directories and sensitive files are excluded.
-
-    Args:
-        directory: Relative project directory to inspect.
-        max_results: Maximum number of files to return (1-200).
-    """
+    """List permitted files inside the project repository."""
 
     try:
         return filesystem_list_project_files(
@@ -284,15 +276,7 @@ def list_project_files(directory: str = ".", max_results: int = 100):
 
 @mcp.tool()
 def read_project_file(path: str, max_chars: int = 20000):
-    """
-    Read a permitted text file inside the project repository.
-
-    Sensitive files and paths outside the repository are blocked.
-
-    Args:
-        path: Relative path of the project file.
-        max_chars: Maximum number of characters to return.
-    """
+    """Read a permitted text file inside the project repository."""
 
     try:
         return filesystem_read_project_file(
@@ -310,16 +294,7 @@ def search_project_files(
     directory: str = ".",
     max_results: int = 50
 ):
-    """
-    Search for text inside permitted project files.
-
-    Returns matching file paths, line numbers and matching lines.
-
-    Args:
-        query: Text to search for.
-        directory: Relative directory to search.
-        max_results: Maximum number of matches (1-200).
-    """
+    """Search for text inside permitted project files."""
 
     try:
         return filesystem_search_project_files(
@@ -332,7 +307,6 @@ def search_project_files(
         return {"error": str(error)}
 
 
-
 # ---------------------------------
 # GIT MCP TOOLS
 # ---------------------------------
@@ -340,14 +314,17 @@ def search_project_files(
 @mcp.tool()
 def git_status():
     """Get current Git working-tree status."""
+
     return execute_git_status()
 
 
 @mcp.tool()
 def git_log(limit: int = 10):
     """Get recent Git commit history."""
+
     try:
         return execute_git_log(limit=limit)
+
     except ValueError as error:
         return {"error": str(error)}
 
@@ -355,8 +332,10 @@ def git_log(limit: int = 10):
 @mcp.tool()
 def git_diff(staged: bool = False):
     """Get unstaged or staged Git changes."""
+
     try:
         return execute_git_diff(staged=staged)
+
     except ValueError as error:
         return {"error": str(error)}
 
@@ -364,18 +343,50 @@ def git_diff(staged: bool = False):
 @mcp.tool()
 def git_list_branches():
     """List local Git branches."""
+
     return execute_git_list_branches()
 
 
 @mcp.tool()
 def git_show_commit(commit: str = "HEAD"):
     """Show details and file-change statistics for a Git commit."""
+
     try:
         return execute_git_show_commit(commit=commit)
+
     except ValueError as error:
         return {"error": str(error)}
 
 
+# ---------------------------------
+# MCP TEST EXECUTION TOOLS
+# ---------------------------------
+
+@mcp.tool()
+def run_pytest(test_path: str = "."):
+    """
+    Run the backend pytest suite or one approved test file.
+
+    Args:
+        test_path: "." for the complete suite, or a relative
+                   test_*.py file path inside the backend directory.
+    """
+
+    return execute_pytest(test_path=test_path)
+
+
+@mcp.tool()
+def get_test_results():
+    """Get the latest pytest execution output and metadata."""
+
+    return retrieve_test_results()
+
+
+@mcp.tool()
+def get_test_summary():
+    """Get structured counts from the latest pytest execution."""
+
+    return retrieve_test_summary()
 
 
 # ---------------------------------
