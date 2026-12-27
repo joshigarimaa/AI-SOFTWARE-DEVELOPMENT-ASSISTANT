@@ -15,9 +15,7 @@ mcp = FastMCP(
 
 @mcp.tool()
 def get_project_info():
-    """
-    Get basic information about the AI Software Development Assistant.
-    """
+    """Get basic information about the AI Software Development Assistant."""
 
     return {
         "project": "AI Software Development Assistant",
@@ -28,9 +26,7 @@ def get_project_info():
 
 @mcp.tool()
 def get_project_capabilities():
-    """
-    Get the capabilities of the AI Software Development Assistant.
-    """
+    """Get the capabilities of the AI Software Development Assistant."""
 
     return [
         "GitHub repository analysis",
@@ -38,7 +34,8 @@ def get_project_capabilities():
         "Semantic code search",
         "RAG-based question answering",
         "LLM-powered responses",
-        "Database management"
+        "Database management",
+        "MCP tool integration"
     ]
 
 
@@ -48,67 +45,49 @@ def get_project_capabilities():
 
 @mcp.tool()
 def get_github_repository(repo_name: str):
-    """
-    Get details of a GitHub repository.
-    """
+    """Get details of a GitHub repository."""
 
     github_service = GitHubService()
-
     return github_service.get_repository_details(repo_name)
 
 
 @mcp.tool()
 def get_github_repositories():
-    """
-    Get all repositories accessible to the authenticated GitHub user.
-    """
+    """Get all repositories accessible to the authenticated GitHub user."""
 
     github_service = GitHubService()
-
     return github_service.get_repositories()
 
 
 @mcp.tool()
 def get_github_issues(repo_name: str):
-    """
-    Get open issues from a GitHub repository.
-    """
+    """Get open issues from a GitHub repository."""
 
     github_service = GitHubService()
-
     return github_service.get_repository_issues(repo_name)
 
 
 @mcp.tool()
 def get_github_pull_requests(repo_name: str):
-    """
-    Get open pull requests from a GitHub repository.
-    """
+    """Get open pull requests from a GitHub repository."""
 
     github_service = GitHubService()
-
     return github_service.get_repository_pull_requests(repo_name)
 
 
 @mcp.tool()
 def get_github_branches(repo_name: str):
-    """
-    Get all branches of a GitHub repository.
-    """
+    """Get all branches of a GitHub repository."""
 
     github_service = GitHubService()
-
     return github_service.get_repository_branches(repo_name)
 
 
 @mcp.tool()
 def get_github_commits(repo_name: str):
-    """
-    Get recent commits from a GitHub repository.
-    """
+    """Get recent commits from a GitHub repository."""
 
     github_service = GitHubService()
-
     return github_service.get_repository_commits(repo_name)
 
 
@@ -117,9 +96,7 @@ def get_github_repository_contents(
     repo_name: str,
     path: str = ""
 ):
-    """
-    Get files and folders from a GitHub repository.
-    """
+    """Get files and folders from a GitHub repository."""
 
     github_service = GitHubService()
 
@@ -135,17 +112,11 @@ def get_github_repository_contents(
 
 @mcp.tool()
 def read_github_file(repo_name: str, file_path: str):
-    """
-    Read a file from GitHub while blocking sensitive files.
-    """
+    """Read a GitHub file while blocking common sensitive files."""
 
-    # Normalize file path
     normalized_path = file_path.replace("\\", "/").lower()
-
-    # Extract filename
     file_name = normalized_path.split("/")[-1]
 
-    # Block sensitive files
     if (
         file_name == ".env"
         or file_name.startswith(".env.")
@@ -155,13 +126,122 @@ def read_github_file(repo_name: str, file_path: str):
             "error": "Access to sensitive files is restricted."
         }
 
-    # Access GitHub only after security validation
     github_service = GitHubService()
 
     return github_service.get_file_content(
         repo_name,
         file_path
     )
+
+
+# ---------------------------------
+# RAG SEMANTIC SEARCH TOOL
+# ---------------------------------
+
+@mcp.tool()
+def search_code(query: str, top_k: int = 5):
+    """
+    Search indexed source code and documentation using semantic similarity.
+
+    Args:
+        query: Search query describing the code or concept.
+        top_k: Maximum number of results, between 1 and 20.
+    """
+
+    if not query or not query.strip():
+        return {"error": "Search query cannot be empty."}
+
+    if not isinstance(top_k, int) or isinstance(top_k, bool):
+        return {"error": "top_k must be an integer."}
+
+    if not 1 <= top_k <= 20:
+        return {"error": "top_k must be between 1 and 20."}
+
+    db = None
+
+    try:
+        from app.database.session import SessionLocal
+        from app.rag.retrieval import retrieve_similar_chunks
+
+        db = SessionLocal()
+
+        results = retrieve_similar_chunks(
+            db=db,
+            query=query.strip(),
+            top_k=top_k
+        )
+
+        return {
+            "query": query.strip(),
+            "total_results": len(results),
+            "results": results
+        }
+
+    except ValueError as error:
+        return {"error": str(error)}
+
+    except Exception:
+        return {
+            "error": "Code search failed. Check database and embedding configuration."
+        }
+
+    finally:
+        if db is not None:
+            db.close()
+
+
+# ---------------------------------
+# RAG QUESTION ANSWERING TOOL
+# ---------------------------------
+
+@mcp.tool()
+def ask_codebase(question: str, top_k: int = 5):
+    """
+    Answer questions using indexed code and documentation.
+
+    Returns an answer along with source references.
+
+    Args:
+        question: Question about the indexed repository or documentation.
+        top_k: Maximum number of context chunks, between 1 and 20.
+    """
+
+    if not question or not question.strip():
+        return {"error": "Question cannot be empty."}
+
+    if not isinstance(top_k, int) or isinstance(top_k, bool):
+        return {"error": "top_k must be an integer."}
+
+    if not 1 <= top_k <= 20:
+        return {"error": "top_k must be between 1 and 20."}
+
+    db = None
+
+    try:
+        from app.database.session import SessionLocal
+        from app.rag.qa_service import answer_question
+
+        db = SessionLocal()
+
+        result = answer_question(
+            db=db,
+            question=question.strip(),
+            top_k=top_k
+        )
+
+        return result
+
+    except ValueError as error:
+        return {"error": str(error)}
+
+    except Exception:
+        return {
+            "error": "Question answering failed. Check database and LLM configuration."
+        }
+
+    finally:
+        if db is not None:
+            db.close()
 
 
 # ---------------------------------
