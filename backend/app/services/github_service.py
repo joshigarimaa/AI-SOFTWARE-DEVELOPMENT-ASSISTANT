@@ -27,6 +27,13 @@ class GitHubService:
             "followers": user.followers
         }
 
+    # Get repository using owner/repository format
+    def _get_repo(self, repo_name: str):
+        if not repo_name or not repo_name.strip():
+            raise ValueError("Repository name cannot be empty")
+
+        return self.github.get_repo(repo_name.strip())
+
     # Get all accessible repositories
     def get_repositories(self):
         user = self.github.get_user()
@@ -46,8 +53,7 @@ class GitHubService:
 
     # Get repository details
     def get_repository_details(self, repo_name: str):
-        user = self.github.get_user()
-        repo = user.get_repo(repo_name)
+        repo = self._get_repo(repo_name)
 
         return {
             "name": repo.name,
@@ -64,9 +70,7 @@ class GitHubService:
 
     # Get repository files and folders
     def get_repository_contents(self, repo_name: str, path: str = ""):
-        user = self.github.get_user()
-        repo = user.get_repo(repo_name)
-
+        repo = self._get_repo(repo_name)
         contents = repo.get_contents(path)
 
         return [
@@ -81,9 +85,7 @@ class GitHubService:
 
     # Read individual file content
     def get_file_content(self, repo_name: str, file_path: str):
-        user = self.github.get_user()
-        repo = user.get_repo(repo_name)
-
+        repo = self._get_repo(repo_name)
         file = repo.get_contents(file_path)
 
         if file.type != "file":
@@ -98,9 +100,7 @@ class GitHubService:
 
     # Get repository issues
     def get_repository_issues(self, repo_name: str):
-        user = self.github.get_user()
-        repo = user.get_repo(repo_name)
-
+        repo = self._get_repo(repo_name)
         issues = repo.get_issues(state="open")
 
         return [
@@ -120,9 +120,7 @@ class GitHubService:
 
     # Get repository pull requests
     def get_repository_pull_requests(self, repo_name: str):
-        user = self.github.get_user()
-        repo = user.get_repo(repo_name)
-
+        repo = self._get_repo(repo_name)
         pull_requests = repo.get_pulls(state="open")
 
         return [
@@ -143,9 +141,7 @@ class GitHubService:
 
     # Get repository branches
     def get_repository_branches(self, repo_name: str):
-        user = self.github.get_user()
-        repo = user.get_repo(repo_name)
-
+        repo = self._get_repo(repo_name)
         branches = repo.get_branches()
 
         return [
@@ -157,11 +153,9 @@ class GitHubService:
             for branch in branches
         ]
 
-        # Get repository commits
+    # Get repository commits
     def get_repository_commits(self, repo_name: str):
-        user = self.github.get_user()
-        repo = user.get_repo(repo_name)
-
+        repo = self._get_repo(repo_name)
         commits = repo.get_commits()
 
         return [
@@ -174,4 +168,3 @@ class GitHubService:
             }
             for commit in commits
         ]
-

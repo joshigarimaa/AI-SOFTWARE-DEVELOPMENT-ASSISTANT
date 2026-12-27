@@ -1,13 +1,17 @@
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.database.session import get_db
 from app.database.models.document import Document
+
 from app.rag.ingestion import ingest_document
+from app.rag.github_ingestion import ingest_github_file
 from app.rag.retrieval import retrieve_similar_chunks
 from app.rag.vector_store import get_chunks_by_document
 from app.rag.qa_service import answer_question
+
 
 router = APIRouter(
     prefix="/rag",
@@ -25,6 +29,33 @@ class RAGSearchRequest(BaseModel):
 class RAGQuestionRequest(BaseModel):
     question: str = Field(min_length=1)
     top_k: int = Field(default=5, ge=1, le=20)
+
+
+# Request schema for GitHub file ingestion
+class GitHubIngestionRequest(BaseModel):
+    repo_name: str = Field(min_length=1)
+    file_path: str = Field(min_length=1)
+
+
+# POST /rag/github/ingest
+@router.post("/github/ingest")
+def ingest_github_document(
+    request: GitHubIngestionRequest,
+    db: Session = Depends(get_db)
+):
+    try:
+        return ingest_github_file(
+            db=db,
+            repo_name=request.repo_name,
+            file_path=request.file_path
+        )
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        )
+
 
 # POST /rag/ingest/{document_id}
 @router.post("/ingest/{document_id}")
@@ -126,6 +157,7 @@ def get_document_chunks(
             for chunk in chunks
         ]
     }
+
 
 # POST /rag/ask
 @router.post("/ask")
