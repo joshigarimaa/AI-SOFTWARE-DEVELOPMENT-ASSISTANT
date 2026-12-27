@@ -1,3 +1,4 @@
+
 from datetime import datetime
 from typing import Optional
 
@@ -36,6 +37,7 @@ class RepositoryResponse(BaseModel):
     description: Optional[str] = None
     html_url: str
     default_branch: Optional[str] = None
+    indexed_branch: Optional[str] = None
     is_private: bool
     owner: str
     created_at: Optional[datetime] = None

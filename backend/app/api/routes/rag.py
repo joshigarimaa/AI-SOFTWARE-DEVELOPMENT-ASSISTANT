@@ -1,13 +1,18 @@
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.database.session import get_db
 from app.database.models.document import Document
 
 from app.rag.ingestion import ingest_document
-from app.rag.github_ingestion import ingest_github_file
+from app.rag.github_ingestion import (
+    ingest_github_file,
+    ingest_github_repository,
+    reindex_github_repository
+)
+
 from app.rag.retrieval import retrieve_similar_chunks
 from app.rag.vector_store import get_chunks_by_document
 from app.rag.qa_service import answer_question
@@ -19,23 +24,96 @@ router = APIRouter(
 )
 
 
-# Request schema for semantic search
+# -----------------------------------------
+# REQUEST SCHEMAS
+# -----------------------------------------
+
 class RAGSearchRequest(BaseModel):
     query: str = Field(min_length=1)
     top_k: int = Field(default=5, ge=1, le=20)
 
+    @field_validator("query")
+    @classmethod
+    def validate_query(cls, value):
+        value = value.strip()
 
-# Request schema for RAG question answering
+        if not value:
+            raise ValueError("Search query cannot be empty")
+
+        return value
+
+
 class RAGQuestionRequest(BaseModel):
     question: str = Field(min_length=1)
     top_k: int = Field(default=5, ge=1, le=20)
 
+    @field_validator("question")
+    @classmethod
+    def validate_question(cls, value):
+        value = value.strip()
 
-# Request schema for GitHub file ingestion
+        if not value:
+            raise ValueError("Question cannot be empty")
+
+        return value
+
+
 class GitHubIngestionRequest(BaseModel):
     repo_name: str = Field(min_length=1)
     file_path: str = Field(min_length=1)
+    branch: str | None = None
 
+    @field_validator("repo_name", "file_path")
+    @classmethod
+    def validate_required_strings(cls, value):
+        value = value.strip()
+
+        if not value:
+            raise ValueError("Field cannot be empty")
+
+        return value
+
+    @field_validator("branch")
+    @classmethod
+    def validate_branch(cls, value):
+        if value is not None:
+            value = value.strip()
+
+            if not value:
+                raise ValueError("Branch cannot be empty")
+
+        return value
+
+
+class GitHubRepositoryIngestionRequest(BaseModel):
+    repo_name: str = Field(min_length=1)
+    branch: str | None = None
+
+    @field_validator("repo_name")
+    @classmethod
+    def validate_repo_name(cls, value):
+        value = value.strip()
+
+        if not value:
+            raise ValueError("Repository name cannot be empty")
+
+        return value
+
+    @field_validator("branch")
+    @classmethod
+    def validate_branch(cls, value):
+        if value is not None:
+            value = value.strip()
+
+            if not value:
+                raise ValueError("Branch cannot be empty")
+
+        return value
+
+
+# -----------------------------------------
+# GITHUB INGESTION ENDPOINTS
+# -----------------------------------------
 
 # POST /rag/github/ingest
 @router.post("/github/ingest")
@@ -47,7 +125,8 @@ def ingest_github_document(
         return ingest_github_file(
             db=db,
             repo_name=request.repo_name,
-            file_path=request.file_path
+            file_path=request.file_path,
+            branch=request.branch
         )
 
     except ValueError as error:
@@ -56,6 +135,71 @@ def ingest_github_document(
             detail=str(error)
         )
 
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="GitHub file ingestion failed."
+        )
+
+
+# POST /rag/github/ingest-repository
+@router.post("/github/ingest-repository")
+def ingest_github_repository_api(
+    request: GitHubRepositoryIngestionRequest,
+    db: Session = Depends(get_db)
+):
+    try:
+        return ingest_github_repository(
+            db=db,
+            repo_name=request.repo_name,
+            branch=request.branch
+        )
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        )
+
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="GitHub repository ingestion failed."
+        )
+
+
+# POST /rag/github/reindex-repository
+@router.post("/github/reindex-repository")
+def reindex_github_repository_api(
+    request: GitHubRepositoryIngestionRequest,
+    db: Session = Depends(get_db)
+):
+    try:
+        return reindex_github_repository(
+            db=db,
+            repo_name=request.repo_name,
+            branch=request.branch
+        )
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        )
+
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail=(
+                "Repository reindexing failed. "
+                "The previous index has been preserved."
+            )
+        )
+
+
+# -----------------------------------------
+# DOCUMENT INGESTION ENDPOINT
+# -----------------------------------------
 
 # POST /rag/ingest/{document_id}
 @router.post("/ingest/{document_id}")
@@ -94,6 +238,16 @@ def ingest_document_api(
             detail=str(error)
         )
 
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Document ingestion failed."
+        )
+
+
+# -----------------------------------------
+# RAG SEMANTIC SEARCH ENDPOINT
+# -----------------------------------------
 
 # POST /rag/search
 @router.post("/search")
@@ -120,6 +274,16 @@ def search_documents(
             detail=str(error)
         )
 
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Document search failed."
+        )
+
+
+# -----------------------------------------
+# DOCUMENT CHUNKS ENDPOINT
+# -----------------------------------------
 
 # GET /rag/documents/{document_id}/chunks
 @router.get("/documents/{document_id}/chunks")
@@ -159,6 +323,10 @@ def get_document_chunks(
     }
 
 
+# -----------------------------------------
+# RAG QUESTION ANSWERING ENDPOINT
+# -----------------------------------------
+
 # POST /rag/ask
 @router.post("/ask")
 def ask_question(
@@ -176,4 +344,10 @@ def ask_question(
         raise HTTPException(
             status_code=400,
             detail=str(error)
+        )
+
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Question answering failed."
         )
