@@ -22,6 +22,14 @@ def get_repository(db: Session, repository_id: int):
     ).first()
 
 
+# Get repository by GitHub full name
+def get_repository_by_full_name(db: Session, full_name: str):
+
+    return db.query(Repository).filter(
+        Repository.full_name == full_name
+    ).first()
+
+
 # Get all repositories
 def get_all_repositories(db: Session):
 

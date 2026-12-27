@@ -9,47 +9,65 @@ from app.rag.vector_store import store_chunks
 embedding_generator = EmbeddingGenerator()
 
 
+def ingest_text(
+    db: Session,
+    document_id: int,
+    content: str,
+    file_path: str
+):
+    """
+    Split, embed, and store text content in the vector database.
+    """
+
+    if not content or not content.strip():
+        raise ValueError("Document is empty")
+
+    # Step 1: Split text
+    chunks = split_text(content)
+
+    if not chunks:
+        raise ValueError("No text chunks generated")
+
+    # Step 2: Generate embeddings
+    embeddings = embedding_generator.generate_embeddings(chunks)
+
+    # Step 3: Store chunks and embeddings
+    stored_chunks = store_chunks(
+        db=db,
+        document_id=document_id,
+        chunks=chunks,
+        embeddings=embeddings,
+        file_path=file_path
+    )
+
+    return {
+        "document_id": document_id,
+        "total_chunks": len(stored_chunks),
+        "status": "completed"
+    }
+
+
 def ingest_document(
     db: Session,
     document_id: int,
     file_path: str
 ):
     """
-    Load, split, embed, and store a document.
+    Load a local file and send its content to the RAG pipeline.
     """
 
-    # Step 1: Load document
     document = load_file(file_path)
 
     if document is None:
         raise ValueError("Unsupported file format")
 
-    content = document["content"]
-
-    if not content.strip():
-        raise ValueError("Document is empty")
-
-    # Step 2: Split document
-    chunks = split_text(content)
-
-    if not chunks:
-        raise ValueError("No text chunks generated")
-
-    # Step 3: Generate embeddings
-    embeddings = embedding_generator.generate_embeddings(chunks)
-
-    # Step 4: Store chunks and embeddings
-    stored_chunks = store_chunks(
+    result = ingest_text(
         db=db,
         document_id=document_id,
-        chunks=chunks,
-        embeddings=embeddings,
+        content=document["content"],
         file_path=document["file_path"]
     )
 
-    return {
-        "document_id": document_id,
-        "file_name": document["file_name"],
-        "total_chunks": len(stored_chunks),
-        "status": "completed"
-    }
+    result["file_name"] = document["file_name"]
+
+    return result
