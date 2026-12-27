@@ -1,7 +1,18 @@
 
 from fastmcp import FastMCP
 from app.services.github_service import GitHubService
-
+from app.mcp.filesystem_tools import (
+    list_project_files as filesystem_list_project_files,
+    read_project_file as filesystem_read_project_file,
+    search_project_files as filesystem_search_project_files,
+)
+from app.mcp.git_tools import (
+    git_status as execute_git_status,
+    git_log as execute_git_log,
+    git_diff as execute_git_diff,
+    git_list_branches as execute_git_list_branches,
+    git_show_commit as execute_git_show_commit,
+)
 
 # Initialize MCP server
 mcp = FastMCP(
@@ -242,6 +253,129 @@ def ask_codebase(question: str, top_k: int = 5):
     finally:
         if db is not None:
             db.close()
+
+
+
+# ---------------------------------
+# PROJECT FILESYSTEM TOOLS
+# ---------------------------------
+
+@mcp.tool()
+def list_project_files(directory: str = ".", max_results: int = 100):
+    """
+    List files inside the project repository.
+
+    Restricted directories and sensitive files are excluded.
+
+    Args:
+        directory: Relative project directory to inspect.
+        max_results: Maximum number of files to return (1-200).
+    """
+
+    try:
+        return filesystem_list_project_files(
+            directory=directory,
+            max_results=max_results
+        )
+
+    except (ValueError, OSError) as error:
+        return {"error": str(error)}
+
+
+@mcp.tool()
+def read_project_file(path: str, max_chars: int = 20000):
+    """
+    Read a permitted text file inside the project repository.
+
+    Sensitive files and paths outside the repository are blocked.
+
+    Args:
+        path: Relative path of the project file.
+        max_chars: Maximum number of characters to return.
+    """
+
+    try:
+        return filesystem_read_project_file(
+            path=path,
+            max_chars=max_chars
+        )
+
+    except (ValueError, OSError) as error:
+        return {"error": str(error)}
+
+
+@mcp.tool()
+def search_project_files(
+    query: str,
+    directory: str = ".",
+    max_results: int = 50
+):
+    """
+    Search for text inside permitted project files.
+
+    Returns matching file paths, line numbers and matching lines.
+
+    Args:
+        query: Text to search for.
+        directory: Relative directory to search.
+        max_results: Maximum number of matches (1-200).
+    """
+
+    try:
+        return filesystem_search_project_files(
+            query=query,
+            directory=directory,
+            max_results=max_results
+        )
+
+    except (ValueError, OSError) as error:
+        return {"error": str(error)}
+
+
+
+# ---------------------------------
+# GIT MCP TOOLS
+# ---------------------------------
+
+@mcp.tool()
+def git_status():
+    """Get current Git working-tree status."""
+    return execute_git_status()
+
+
+@mcp.tool()
+def git_log(limit: int = 10):
+    """Get recent Git commit history."""
+    try:
+        return execute_git_log(limit=limit)
+    except ValueError as error:
+        return {"error": str(error)}
+
+
+@mcp.tool()
+def git_diff(staged: bool = False):
+    """Get unstaged or staged Git changes."""
+    try:
+        return execute_git_diff(staged=staged)
+    except ValueError as error:
+        return {"error": str(error)}
+
+
+@mcp.tool()
+def git_list_branches():
+    """List local Git branches."""
+    return execute_git_list_branches()
+
+
+@mcp.tool()
+def git_show_commit(commit: str = "HEAD"):
+    """Show details and file-change statistics for a Git commit."""
+    try:
+        return execute_git_show_commit(commit=commit)
+    except ValueError as error:
+        return {"error": str(error)}
+
+
 
 
 # ---------------------------------
