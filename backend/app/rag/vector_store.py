@@ -1,7 +1,6 @@
 
-from sqlalchemy.orm import Session
-
 from app.database.models.rag_chunk import RAGChunk
+from sqlalchemy.orm import Session
 
 
 def store_chunks(

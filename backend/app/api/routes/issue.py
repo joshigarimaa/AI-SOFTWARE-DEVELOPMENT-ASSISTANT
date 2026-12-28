@@ -1,15 +1,9 @@
 
+from app.database.session import get_db
+from app.schemas.issue import IssueCreate, IssueResponse, IssueUpdate
+from app.services import issue_service
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
-
-from app.database.session import get_db
-from app.schemas.issue import (
-    IssueCreate,
-    IssueUpdate,
-    IssueResponse
-)
-from app.services import issue_service
-
 
 router = APIRouter(
     prefix="/issues",

@@ -1,9 +1,9 @@
 
-import os
 import base64
+import os
 
-from github import Github
 from dotenv import load_dotenv
+from github import Github
 
 load_dotenv()
 
@@ -37,7 +37,7 @@ class GitHubService:
         return self.github.get_repo(repo_name.strip())
 
     # Resolve branch name or use repository default branch
-    def _get_branch(self, repo, branch: str = None):
+    def _get_branch(self, repo, branch: str | None = None):
         if branch is not None and not branch.strip():
             raise ValueError("Branch name cannot be empty")
 
@@ -82,7 +82,7 @@ class GitHubService:
         self,
         repo_name: str,
         path: str = "",
-        branch: str = None
+        branch: str | None = None
     ):
         repo = self._get_repo(repo_name)
         selected_branch = self._get_branch(repo, branch)
@@ -106,7 +106,7 @@ class GitHubService:
     def get_all_repository_files(
         self,
         repo_name: str,
-        branch: str = None
+        branch: str | None = None
     ):
         repo = self._get_repo(repo_name)
         selected_branch = self._get_branch(repo, branch)
@@ -142,7 +142,7 @@ class GitHubService:
     def get_repository_snapshot(
         self,
         repo_name: str,
-        branch: str = None
+        branch: str | None = None
     ):
         """
         Capture a branch commit SHA and retrieve its complete
@@ -243,7 +243,7 @@ class GitHubService:
         self,
         repo_name: str,
         file_path: str,
-        branch: str = None
+        branch: str | None = None
     ):
         repo = self._get_repo(repo_name)
         selected_branch = self._get_branch(repo, branch)

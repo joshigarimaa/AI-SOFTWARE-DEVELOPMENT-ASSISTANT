@@ -1,22 +1,18 @@
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field, field_validator
-from sqlalchemy.orm import Session
-
-from app.database.session import get_db
 from app.database.models.document import Document
-
-from app.rag.ingestion import ingest_document
+from app.database.session import get_db
 from app.rag.github_ingestion import (
     ingest_github_file,
     ingest_github_repository,
-    reindex_github_repository
+    reindex_github_repository,
 )
-
+from app.rag.ingestion import ingest_document
+from app.rag.qa_service import answer_question
 from app.rag.retrieval import retrieve_similar_chunks
 from app.rag.vector_store import get_chunks_by_document
-from app.rag.qa_service import answer_question
-
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy.orm import Session
 
 router = APIRouter(
     prefix="/rag",

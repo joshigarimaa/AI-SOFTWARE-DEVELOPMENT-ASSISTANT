@@ -1,15 +1,9 @@
 
+from app.database.session import get_db
+from app.schemas.code_file import CodeFileCreate, CodeFileResponse, CodeFileUpdate
+from app.services import code_file_service
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
-
-from app.database.session import get_db
-from app.schemas.code_file import (
-    CodeFileCreate,
-    CodeFileUpdate,
-    CodeFileResponse
-)
-from app.services import code_file_service
-
 
 router = APIRouter(
     prefix="/code-files",

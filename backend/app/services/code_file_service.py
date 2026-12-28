@@ -1,8 +1,7 @@
 
-from sqlalchemy.orm import Session
-
 from app.database.models.code_file import CodeFile
 from app.schemas.code_file import CodeFileCreate, CodeFileUpdate
+from sqlalchemy.orm import Session
 
 
 # Create a code file

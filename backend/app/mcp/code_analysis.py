@@ -4,11 +4,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+from app.mcp.workspace import PROJECT_ROOT, validate_project_path
 from radon.complexity import cc_rank, cc_visit
 from radon.metrics import mi_visit
-
-from app.mcp.workspace import PROJECT_ROOT, validate_project_path
-
 
 MAX_FILE_SIZE = 1_000_000
 ANALYSIS_TIMEOUT_SECONDS = 30
@@ -25,7 +23,6 @@ def _get_python_file(relative_path: str) -> tuple[Path, str]:
         raise ValueError("File path cannot be empty.")
 
     normalized_path = relative_path.replace("\\", "/")
-    candidate = PROJECT_ROOT / normalized_path
 
     # Reject symbolic links in the requested path.
     current = PROJECT_ROOT

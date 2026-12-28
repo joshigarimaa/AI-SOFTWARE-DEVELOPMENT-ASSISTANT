@@ -1,16 +1,13 @@
-from typing import List
-
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.orm import Session
 
 from app.database.session import get_db
-from app.services import repository_service
 from app.schemas.repository import (
     RepositoryCreate,
+    RepositoryResponse,
     RepositoryUpdate,
-    RepositoryResponse
 )
-
+from app.services import repository_service
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
 
 router = APIRouter(
     prefix="/repositories",
@@ -37,7 +34,7 @@ def create_repository(
 # Get all repositories
 @router.get(
     "/",
-    response_model=List[RepositoryResponse]
+    response_model=list[RepositoryResponse]
 )
 def get_all_repositories(db: Session = Depends(get_db)):
 

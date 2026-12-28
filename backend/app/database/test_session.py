@@ -5,7 +5,6 @@ from dotenv import load_dotenv
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-
 # Load only the isolated test database configuration
 load_dotenv(".env.test", override=True)
 

@@ -1,8 +1,7 @@
 
-from sqlalchemy.orm import Session
-
 from app.database.models.issue import Issue
 from app.schemas.issue import IssueCreate, IssueUpdate
+from sqlalchemy.orm import Session
 
 
 # Create an issue

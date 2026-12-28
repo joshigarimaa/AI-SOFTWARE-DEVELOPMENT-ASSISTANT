@@ -4,7 +4,6 @@ import subprocess
 
 from app.mcp.workspace import PROJECT_ROOT
 
-
 # -------------------------------------------------
 # GIT CONFIGURATION
 # -------------------------------------------------
@@ -126,7 +125,7 @@ def git_log(limit: int = 10) -> dict:
     """Get recent Git commits."""
 
     if not isinstance(limit, int) or isinstance(limit, bool):
-        raise ValueError("Limit must be an integer.")
+        raise TypeError("Limit must be an integer.")
 
     if not 1 <= limit <= MAX_LOG_LIMIT:
         raise ValueError("Limit must be between 1 and 50.")
@@ -149,7 +148,7 @@ def git_diff(staged: bool = False) -> dict:
     """Get working-tree changes or staged changes."""
 
     if not isinstance(staged, bool):
-        raise ValueError("staged must be a boolean.")
+        raise TypeError("staged must be a boolean.")
 
     arguments = ["diff", "--no-ext-diff", "--no-color"]
 

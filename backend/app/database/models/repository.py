@@ -1,13 +1,13 @@
 
 from sqlalchemy import (
-    Column,
-    Integer,
     BigInteger,
+    Boolean,
+    Column,
+    DateTime,
+    Integer,
     String,
     Text,
-    Boolean,
-    DateTime,
-    func
+    func,
 )
 
 from app.database.base import Base

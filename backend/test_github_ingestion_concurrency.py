@@ -4,12 +4,10 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
 import pytest
-
-from app.database.test_session import TestingSessionLocal
 from app.database.models.document import Document
 from app.database.models.rag_chunk import RAGChunk
 from app.database.models.repository import Repository
-
+from app.database.test_session import TestingSessionLocal
 
 # --------------------------------------------------
 # COMMITTED REPOSITORY FIXTURE
@@ -94,11 +92,9 @@ def test_concurrent_branch_selection(
             # Start both workers at approximately the same time.
             barrier.wait(timeout=15)
 
-            from app.rag.github_ingestion import (
-                lock_repository_for_ingestion
-            )
+            from app.rag.github_ingestion import lock_repository_for_ingestion
 
-            repository = lock_repository_for_ingestion(
+            lock_repository_for_ingestion(
                 db=db,
                 repository_id=repository_id,
                 selected_branch=branch_name
@@ -210,7 +206,7 @@ def test_concurrent_duplicate_file_ingestion(
             return {
                 "name": "README.md",
                 "path": "README.md",
-                "size": len("# Concurrent test".encode("utf-8")),
+                "size": len(b"# Concurrent test"),
                 "content": "# Concurrent test"
             }
 

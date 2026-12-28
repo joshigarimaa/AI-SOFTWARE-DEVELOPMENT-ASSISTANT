@@ -1,10 +1,6 @@
-from sqlalchemy.orm import Session
-
 from app.database.models.agent_execution import AgentExecution
-from app.schemas.agent_execution import (
-    AgentExecutionCreate,
-    AgentExecutionUpdate
-)
+from app.schemas.agent_execution import AgentExecutionCreate, AgentExecutionUpdate
+from sqlalchemy.orm import Session
 
 
 # Create an agent execution

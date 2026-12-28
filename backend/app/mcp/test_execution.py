@@ -1,19 +1,18 @@
 
+import copy
 import os
 import re
+import subprocess
 import sys
+import threading
 import time
 import uuid
-import copy
-import threading
-import subprocess
-
+from datetime import UTC, datetime
 from pathlib import Path, PureWindowsPath
-from datetime import datetime, timezone
 
 from dotenv import dotenv_values
 from sqlalchemy.engine import make_url
-
+from sqlalchemy.exc import ArgumentError
 
 # ---------------------------------
 # CONFIGURATION
@@ -37,7 +36,7 @@ _LATEST_RESULT = None
 # ---------------------------------
 
 def _utc_now():
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _to_text(value):
@@ -113,8 +112,10 @@ def _prepare_test_environment():
     try:
         test_parsed = make_url(test_url)
         prod_parsed = make_url(prod_url)
-    except Exception:
-        raise ValueError("Invalid database configuration.")
+    except ArgumentError as error:
+        raise ValueError(
+            "Invalid database configuration."
+        ) from error
 
     if not test_parsed.host or not prod_parsed.host:
         raise ValueError("Database host configuration is invalid.")
@@ -330,7 +331,8 @@ def run_pytest(test_path="."):
             "error": str(error),
         })
 
-    except Exception:
+    except Exception:  # noqa: BLE001
+        # Preserve a safe fallback for unexpected test-runner failures.
         result_data.update({
             "status": "error",
             "error": "Unexpected test execution error.",

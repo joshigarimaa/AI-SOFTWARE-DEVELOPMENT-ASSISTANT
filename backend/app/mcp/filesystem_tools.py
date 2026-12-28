@@ -3,12 +3,11 @@ import os
 from pathlib import Path
 
 from app.mcp.workspace import (
-    PROJECT_ROOT,
     EXCLUDED_DIRECTORIES,
+    PROJECT_ROOT,
     is_sensitive_file,
     validate_project_path,
 )
-
 
 MAX_READ_BYTES = 1_000_000
 MAX_SEARCH_FILE_BYTES = 500_000
@@ -19,7 +18,7 @@ def list_project_files(directory: str = ".", max_results: int = 100):
     """List permitted files inside the project directory."""
 
     if not isinstance(max_results, int) or isinstance(max_results, bool):
-        raise ValueError("max_results must be an integer.")
+        raise TypeError("max_results must be an integer.")
 
     if not 1 <= max_results <= MAX_RESULTS_LIMIT:
         raise ValueError("max_results must be between 1 and 200.")
@@ -78,7 +77,7 @@ def read_project_file(path: str, max_chars: int = 20000):
     """Read a permitted UTF-8 text file from the project."""
 
     if not isinstance(max_chars, int) or isinstance(max_chars, bool):
-        raise ValueError("max_chars must be an integer.")
+        raise TypeError("max_chars must be an integer.")
 
     if not 1 <= max_chars <= 50000:
         raise ValueError("max_chars must be between 1 and 50000.")
@@ -117,7 +116,7 @@ def search_project_files(
         raise ValueError("Search query cannot exceed 500 characters.")
 
     if not isinstance(max_results, int) or isinstance(max_results, bool):
-        raise ValueError("max_results must be an integer.")
+        raise TypeError("max_results must be an integer.")
 
     if not 1 <= max_results <= MAX_RESULTS_LIMIT:
         raise ValueError("max_results must be between 1 and 200.")

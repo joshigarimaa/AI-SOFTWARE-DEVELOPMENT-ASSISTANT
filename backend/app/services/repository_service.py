@@ -1,5 +1,5 @@
-from sqlalchemy.orm import Session
 from app.database.models.repository import Repository
+from sqlalchemy.orm import Session
 
 
 # Create repository

@@ -1,15 +1,9 @@
 
+from app.database.session import get_db
+from app.schemas.document import DocumentCreate, DocumentResponse, DocumentUpdate
+from app.services import document_service
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
-
-from app.database.session import get_db
-from app.schemas.document import (
-    DocumentCreate,
-    DocumentUpdate,
-    DocumentResponse
-)
-from app.services import document_service
-
 
 router = APIRouter(
     prefix="/documents",

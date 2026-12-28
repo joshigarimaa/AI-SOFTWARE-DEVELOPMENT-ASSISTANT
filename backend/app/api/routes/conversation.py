@@ -1,14 +1,12 @@
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.orm import Session
-
 from app.database.session import get_db
 from app.schemas.conversation import (
     ConversationCreate,
+    ConversationResponse,
     ConversationUpdate,
-    ConversationResponse
 )
 from app.services import conversation_service
-
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
 
 router = APIRouter(
     prefix="/conversations",

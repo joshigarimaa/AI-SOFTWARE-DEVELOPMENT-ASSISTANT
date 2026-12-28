@@ -1,14 +1,8 @@
+from app.database.session import get_db
+from app.schemas.message import MessageCreate, MessageResponse, MessageUpdate
+from app.services import message_service
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
-
-from app.database.session import get_db
-from app.schemas.message import (
-    MessageCreate,
-    MessageUpdate,
-    MessageResponse
-)
-from app.services import message_service
-
 
 router = APIRouter(
     prefix="/messages",
