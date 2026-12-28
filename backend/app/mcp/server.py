@@ -23,6 +23,12 @@ from app.mcp.test_execution import (
     get_test_summary as retrieve_test_summary,
 )
 
+from app.mcp.code_analysis import (
+    analyze_code_quality as execute_code_quality_analysis,
+    analyze_code_complexity as execute_code_complexity_analysis,
+    analyze_code_security as execute_code_security_analysis,
+)
+
 
 # ---------------------------------
 # INITIALIZE MCP SERVER
@@ -388,6 +394,27 @@ def get_test_summary():
 
     return retrieve_test_summary()
 
+
+# ---------------------------------
+# MCP CODE ANALYSIS TOOLS
+# ---------------------------------
+
+@mcp.tool()
+def analyze_code_quality(file_path: str):
+    """Analyze Python code quality using Ruff."""
+    return execute_code_quality_analysis(file_path=file_path)
+
+
+@mcp.tool()
+def analyze_code_complexity(file_path: str):
+    """Analyze Python code complexity using Radon."""
+    return execute_code_complexity_analysis(file_path=file_path)
+
+
+@mcp.tool()
+def analyze_code_security(file_path: str):
+    """Analyze Python code security using Bandit."""
+    return execute_code_security_analysis(file_path=file_path)
 
 # ---------------------------------
 # START MCP SERVER

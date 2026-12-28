@@ -19,3 +19,8 @@ PyGithub
 pytest
 httpx
 langchain-text-splitters
+
+# MCP Code Analysis
+ruff
+radon
+bandit
