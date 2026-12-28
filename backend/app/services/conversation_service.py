@@ -1,10 +1,6 @@
-from sqlalchemy.orm import Session
-
 from app.database.models.conversation import Conversation
-from app.schemas.conversation import (
-    ConversationCreate,
-    ConversationUpdate
-)
+from app.schemas.conversation import ConversationCreate, ConversationUpdate
+from sqlalchemy.orm import Session
 
 
 # Create a conversation

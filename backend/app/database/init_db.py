@@ -1,9 +1,7 @@
 
-from app.database.connection import engine
-from app.database.base import Base
-
 # Import all models to register their tables
-from app.database import models
+from app.database.base import Base
+from app.database.connection import engine
 
 
 def init_db():

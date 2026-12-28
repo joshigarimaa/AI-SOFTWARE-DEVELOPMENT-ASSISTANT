@@ -1,8 +1,6 @@
-from sqlalchemy.orm import Session
-
 from app.database.models.rag_chunk import RAGChunk
 from app.rag.embedding import EmbeddingGenerator
-
+from sqlalchemy.orm import Session
 
 embedding_generator = EmbeddingGenerator()
 

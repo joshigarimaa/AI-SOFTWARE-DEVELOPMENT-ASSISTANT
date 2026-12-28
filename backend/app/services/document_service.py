@@ -1,8 +1,7 @@
 
-from sqlalchemy.orm import Session
-
 from app.database.models.document import Document
 from app.schemas.document import DocumentCreate, DocumentUpdate
+from sqlalchemy.orm import Session
 
 
 # Create a document

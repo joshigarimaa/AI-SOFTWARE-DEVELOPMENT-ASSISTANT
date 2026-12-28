@@ -1,11 +1,9 @@
 
-from sqlalchemy.orm import Session
-
 from app.rag.document_loader import load_file
-from app.rag.text_splitter import split_text
 from app.rag.embedding import EmbeddingGenerator
+from app.rag.text_splitter import split_text
 from app.rag.vector_store import store_chunks
-
+from sqlalchemy.orm import Session
 
 embedding_generator = EmbeddingGenerator()
 

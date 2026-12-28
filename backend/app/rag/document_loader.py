@@ -1,6 +1,5 @@
 from pathlib import Path
 
-
 SUPPORTED_EXTENSIONS = {
     ".py", ".js", ".jsx", ".ts", ".tsx",
     ".java", ".cpp", ".c", ".h",

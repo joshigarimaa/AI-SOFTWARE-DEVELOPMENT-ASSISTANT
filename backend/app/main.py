@@ -1,19 +1,22 @@
 
-from fastapi import FastAPI
+import os
+
 from dotenv import load_dotenv
+from fastapi import FastAPI
 from sqlalchemy import text
-from app.api.routes.message import router as message_router
-from app.api.routes.issue import router as issue_router
-from app.api.routes.document import router as document_router
+from sqlalchemy.exc import SQLAlchemyError
+
+from app.api.routes.agent_execution import router as agent_execution_router
 from app.api.routes.code_file import router as code_file_router
-from app.api.routes.repository import router as repository_router
+from app.api.routes.conversation import router as conversation_router
+from app.api.routes.document import router as document_router
 from app.api.routes.github import router as github_router
 from app.api.routes.health import router as health_router
-from app.database.connection import engine
+from app.api.routes.issue import router as issue_router
+from app.api.routes.message import router as message_router
 from app.api.routes.rag import router as rag_router
-from app.api.routes.agent_execution import router as agent_execution_router
-from app.api.routes.conversation import router as conversation_router
-import os
+from app.api.routes.repository import router as repository_router
+from app.database.connection import engine
 
 # Load environment variables
 load_dotenv()
@@ -65,7 +68,7 @@ def database_health():
             "message": "PostgreSQL connection successful"
         }
 
-    except Exception as e:
+    except SQLAlchemyError as e:
         return {
             "status": "unhealthy",
             "database": "disconnected",

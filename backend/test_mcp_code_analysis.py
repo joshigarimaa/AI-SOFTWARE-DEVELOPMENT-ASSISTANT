@@ -1,6 +1,5 @@
 
 import pytest
-
 from app.mcp.code_analysis import (
     analyze_code_complexity,
     analyze_code_quality,

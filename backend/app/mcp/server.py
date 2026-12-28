@@ -1,40 +1,29 @@
 
-from fastmcp import FastMCP
-
-from app.services.github_service import GitHubService
-
-from app.mcp.filesystem_tools import (
-    list_project_files as filesystem_list_project_files,
-    read_project_file as filesystem_read_project_file,
-    search_project_files as filesystem_search_project_files,
-)
-
-from app.mcp.git_tools import (
-    git_status as execute_git_status,
-    git_log as execute_git_log,
-    git_diff as execute_git_diff,
-    git_list_branches as execute_git_list_branches,
-    git_show_commit as execute_git_show_commit,
-)
-
-from app.mcp.test_execution import (
-    run_pytest as execute_pytest,
-    get_test_results as retrieve_test_results,
-    get_test_summary as retrieve_test_summary,
-)
-
 from app.mcp.code_analysis import (
-    analyze_code_quality as execute_code_quality_analysis,
     analyze_code_complexity as execute_code_complexity_analysis,
+)
+from app.mcp.code_analysis import analyze_code_quality as execute_code_quality_analysis
+from app.mcp.code_analysis import (
     analyze_code_security as execute_code_security_analysis,
 )
-
-from app.mcp.code_review import (
-    review_code_file as execute_code_review,
-    review_code_changes as execute_code_changes_review,
-    get_code_review_summary as retrieve_code_review_summary,
+from app.mcp.code_review import get_code_review_summary as retrieve_code_review_summary
+from app.mcp.code_review import review_code_changes as execute_code_changes_review
+from app.mcp.code_review import review_code_file as execute_code_review
+from app.mcp.filesystem_tools import list_project_files as filesystem_list_project_files
+from app.mcp.filesystem_tools import read_project_file as filesystem_read_project_file
+from app.mcp.filesystem_tools import (
+    search_project_files as filesystem_search_project_files,
 )
-
+from app.mcp.git_tools import git_diff as execute_git_diff
+from app.mcp.git_tools import git_list_branches as execute_git_list_branches
+from app.mcp.git_tools import git_log as execute_git_log
+from app.mcp.git_tools import git_show_commit as execute_git_show_commit
+from app.mcp.git_tools import git_status as execute_git_status
+from app.mcp.test_execution import get_test_results as retrieve_test_results
+from app.mcp.test_execution import get_test_summary as retrieve_test_summary
+from app.mcp.test_execution import run_pytest as execute_pytest
+from app.services.github_service import GitHubService
+from fastmcp import FastMCP
 
 # ---------------------------------
 # INITIALIZE MCP SERVER

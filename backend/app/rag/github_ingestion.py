@@ -2,19 +2,15 @@
 import hashlib
 from pathlib import PurePosixPath
 
-from sqlalchemy import text
-from sqlalchemy.orm import Session
-
 from app.database.models.document import Document
 from app.database.models.rag_chunk import RAGChunk
 from app.database.models.repository import Repository
-
 from app.rag.ingestion import embedding_generator, ingest_text
 from app.rag.text_splitter import split_text
-
 from app.services.github_service import GitHubService
 from app.services.repository_service import get_repository_by_full_name
-
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 # --------------------------------------------------
 # CONFIGURATION
@@ -151,7 +147,7 @@ def filter_repository_files(files: list):
 def resolve_repository_branch(
     db: Session,
     repo_name: str,
-    requested_branch: str = None
+    requested_branch: str | None = None
 ):
     """
     Resolve and validate the branch selected for RAG indexing.
@@ -301,7 +297,7 @@ def ingest_github_file(
     db: Session,
     repo_name: str,
     file_path: str,
-    branch: str = None
+    branch: str | None = None
 ):
     """
     Retrieve a GitHub file, save its metadata,
@@ -373,16 +369,12 @@ def ingest_github_file(
 
     try:
 
-        # Acquire the repository lock before modifying data.
         repository = lock_repository_for_ingestion(
             db=db,
             repository_id=repository_id,
             selected_branch=selected_branch
         )
 
-        # Re-query after acquiring the lock.
-        # Another request may have inserted this file while
-        # this request was waiting for the lock.
         document = (
             db.query(Document)
             .filter(
@@ -392,13 +384,11 @@ def ingest_github_file(
             .first()
         )
 
-        # Avoid duplicate document insertion and embedding work.
         if document and document.content_hash == content_hash:
 
             document_id = document.id
             document_name = document.file_name
 
-            # Release the lock and close the no-op transaction.
             db.rollback()
 
             return {
@@ -466,7 +456,7 @@ def ingest_github_file(
 def ingest_github_repository(
     db: Session,
     repo_name: str,
-    branch: str = None
+    branch: str | None = None
 ):
     """
     Discover, filter, and ingest repository files.
@@ -541,8 +531,8 @@ def ingest_github_repository(
                     "message": str(error)
                 })
 
-        except Exception as error:
-
+        except Exception as error:  # noqa: BLE001
+            # Record unexpected file failures and continue bulk ingestion.
             results.append({
                 "file_path": file_path,
                 "status": "failed",
@@ -589,7 +579,7 @@ def ingest_github_repository(
 def reindex_github_repository(
     db: Session,
     repo_name: str,
-    branch: str = None
+    branch: str | None = None
 ):
     """
     Atomically replace all indexed documents and chunks
@@ -790,14 +780,12 @@ def reindex_github_repository(
     # STEP 5: ATOMIC DATABASE REPLACEMENT
     # -----------------------------------------
 
-    # End the read transaction opened by earlier queries.
     db.rollback()
 
     try:
 
         with db.begin():
 
-            # Serialize reindex operations for this repository.
             db.execute(
                 text(
                     "SELECT pg_advisory_xact_lock("
@@ -806,7 +794,6 @@ def reindex_github_repository(
                 {"repository_id": repository_id}
             )
 
-            # Lock the repository row.
             locked_repository = (
                 db.query(Repository)
                 .filter(
@@ -822,8 +809,6 @@ def reindex_github_repository(
                     "Repository no longer exists."
                 )
 
-            # Verify that the GitHub branch has not changed
-            # since the snapshot was captured.
             github_repo = github_service._get_repo(full_name)
 
             latest_branch = github_repo.get_branch(
@@ -839,8 +824,6 @@ def reindex_github_repository(
                     "Please retry the operation."
                 )
 
-            # Delete old documents.
-            # PostgreSQL CASCADE removes associated RAG chunks.
             db.query(Document).filter(
                 Document.repository_id == repository_id
             ).delete(
@@ -849,7 +832,6 @@ def reindex_github_repository(
 
             db.flush()
 
-            # Insert replacement documents and chunks.
             for item in prepared_documents:
 
                 document = Document(
@@ -885,7 +867,6 @@ def reindex_github_repository(
 
                 db.add_all(chunk_records)
 
-            # Update indexed branch only inside this transaction.
             locked_repository.indexed_branch = selected_branch
 
             db.flush()

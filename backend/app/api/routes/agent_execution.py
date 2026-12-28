@@ -1,14 +1,12 @@
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.orm import Session
-
 from app.database.session import get_db
 from app.schemas.agent_execution import (
     AgentExecutionCreate,
+    AgentExecutionResponse,
     AgentExecutionUpdate,
-    AgentExecutionResponse
 )
 from app.services import agent_execution_service
-
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
 
 router = APIRouter(
     prefix="/agent-executions",

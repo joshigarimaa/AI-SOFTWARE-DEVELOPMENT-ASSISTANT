@@ -1,10 +1,6 @@
-from sqlalchemy.orm import Session
-
 from app.database.models.message import Message
-from app.schemas.message import (
-    MessageCreate,
-    MessageUpdate
-)
+from app.schemas.message import MessageCreate, MessageUpdate
+from sqlalchemy.orm import Session
 
 
 # Create a message

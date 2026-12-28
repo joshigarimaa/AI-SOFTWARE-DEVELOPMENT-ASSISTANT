@@ -1,7 +1,7 @@
 
-import pytest
 from unittest.mock import MagicMock
 
+import pytest
 from app.database.models.document import Document
 from app.database.models.rag_chunk import RAGChunk
 from app.database.models.repository import Repository

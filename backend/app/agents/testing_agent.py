@@ -1,9 +1,8 @@
 
-from langchain.agents import create_agent
-from langchain.mcp import MCPAdapter
-
 from app.core.llm import llm
 from app.mcp.server import mcp
+from langchain.agents import create_agent
+from langchain.mcp import MCPAdapter
 
 SYSTEM_PROMPT = """
 You are an expert AI Software Testing Agent in an AI Software

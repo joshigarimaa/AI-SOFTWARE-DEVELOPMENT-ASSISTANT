@@ -1,8 +1,7 @@
 
-from sqlalchemy.orm import Session
-
 from app.core.llm import llm
 from app.rag.retrieval import retrieve_similar_chunks
+from sqlalchemy.orm import Session
 
 
 def answer_question(

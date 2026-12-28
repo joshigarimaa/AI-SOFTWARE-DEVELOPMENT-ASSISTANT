@@ -1,12 +1,8 @@
 
 import pytest
+from app.database.test_session import TestingSessionLocal, test_engine
 from dotenv import dotenv_values
 from sqlalchemy import text
-
-from app.database.test_session import (
-    TestingSessionLocal,
-    test_engine
-)
 
 
 @pytest.fixture(scope="session", autouse=True)

@@ -3,7 +3,6 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-
 from app.agents.documentation_agent import generate_documentation
 
 AVAILABLE_TOOLS = [

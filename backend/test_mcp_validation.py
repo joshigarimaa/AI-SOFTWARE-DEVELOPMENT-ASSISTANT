@@ -1,8 +1,6 @@
 
 import pytest
-
 from app.mcp import server
-
 
 # ---------------------------------
 # SEARCH CODE VALIDATION
