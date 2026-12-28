@@ -1,0 +1,14 @@
+
+[tool.ruff]
+extend-exclude = [
+    "backend/manual_*.py",
+    "backend/verify_*.py",
+]
+
+[tool.ruff.lint]
+ignore = ["B008"]
+
+[tool.ruff.lint.per-file-ignores]
+"backend/app/api/routes/rag.py" = ["BLE001"]
+"backend/app/api/routes/github.py" = ["BLE001"]
+"backend/app/mcp/server.py" = ["BLE001"]
