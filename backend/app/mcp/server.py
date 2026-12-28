@@ -29,6 +29,12 @@ from app.mcp.code_analysis import (
     analyze_code_security as execute_code_security_analysis,
 )
 
+from app.mcp.code_review import (
+    review_code_file as execute_code_review,
+    review_code_changes as execute_code_changes_review,
+    get_code_review_summary as retrieve_code_review_summary,
+)
+
 
 # ---------------------------------
 # INITIALIZE MCP SERVER
@@ -416,6 +422,27 @@ def analyze_code_security(file_path: str):
     """Analyze Python code security using Bandit."""
     return execute_code_security_analysis(file_path=file_path)
 
+
+# ---------------------------------
+# MCP CODE REVIEW TOOLS
+# ---------------------------------
+
+@mcp.tool()
+def review_code_file(file_path: str):
+    """Perform a combined static-analysis review of one Python file."""
+    return execute_code_review(file_path=file_path)
+
+
+@mcp.tool()
+def review_code_changes():
+    """Review modified, staged, and untracked Python files."""
+    return execute_code_changes_review()
+
+
+@mcp.tool()
+def get_code_review_summary():
+    """Get the summary of the latest code review."""
+    return retrieve_code_review_summary()
 # ---------------------------------
 # START MCP SERVER
 # ---------------------------------
