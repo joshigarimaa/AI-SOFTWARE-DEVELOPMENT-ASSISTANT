@@ -2,13 +2,12 @@
 import pytest
 
 from app.mcp.code_review import (
-    review_code_file,
-    review_code_changes,
     get_code_review_summary,
+    review_code_changes,
+    review_code_file,
 )
 
-
-TEST_FILE = "backend/app/mcp/workspace.py"
+TEST_FILE = "app/mcp/workspace.py"
 
 
 # ---------------------------------
@@ -98,7 +97,7 @@ def test_review_summary_success():
 
 
 def test_review_summary_before_any_review(monkeypatch):
-    import app.mcp.code_review as code_review
+    from app.mcp import code_review
 
     monkeypatch.setattr(
         code_review,
@@ -124,7 +123,7 @@ def test_review_code_changes_success():
 
 
 def test_review_code_changes_detects_python_files(monkeypatch):
-    import app.mcp.code_review as code_review
+    from app.mcp import code_review
 
     monkeypatch.setattr(
         code_review,
@@ -139,7 +138,7 @@ def test_review_code_changes_detects_python_files(monkeypatch):
 
 
 def test_review_code_changes_ignores_invalid_paths(monkeypatch):
-    import app.mcp.code_review as code_review
+    from app.mcp import code_review
 
     monkeypatch.setattr(
         code_review,

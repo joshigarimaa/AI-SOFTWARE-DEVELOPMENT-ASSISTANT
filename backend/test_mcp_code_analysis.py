@@ -2,13 +2,12 @@
 import pytest
 
 from app.mcp.code_analysis import (
-    analyze_code_quality,
     analyze_code_complexity,
+    analyze_code_quality,
     analyze_code_security,
 )
 
-
-TEST_FILE = "backend/app/mcp/workspace.py"
+TEST_FILE = "app/mcp/workspace.py"
 
 
 # ---------------------------------

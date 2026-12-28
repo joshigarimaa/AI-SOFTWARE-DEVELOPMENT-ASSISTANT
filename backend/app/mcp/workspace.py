@@ -1,11 +1,11 @@
-from pathlib import Path, PureWindowsPath
 
+from pathlib import Path, PureWindowsPath
 
 # -------------------------------------------------
 # PROJECT ROOT
 # -------------------------------------------------
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
 # -------------------------------------------------
@@ -40,6 +40,10 @@ EXCLUDED_FILES = {
 }
 
 
+# -------------------------------------------------
+# SENSITIVE FILE EXTENSIONS
+# -------------------------------------------------
+
 SENSITIVE_EXTENSIONS = {
     ".pem",
     ".key",
@@ -65,26 +69,22 @@ def is_sensitive_file(file_path: Path) -> bool:
     if name.startswith(".env.") and name != ".env.example":
         return True
 
-    if file_path.suffix.lower() in SENSITIVE_EXTENSIONS:
-        return True
-
-    return False
+    return file_path.suffix.lower() in SENSITIVE_EXTENSIONS
 
 
 def validate_project_path(relative_path: str) -> Path:
     """
     Validate a relative path and ensure it stays inside
-    the configured project directory.
+    the configured backend project directory.
     """
 
     if not isinstance(relative_path, str):
-        raise ValueError("Path must be a string.")
+        raise TypeError("Path must be a string.")
 
     if not relative_path.strip():
         raise ValueError("Path cannot be empty.")
 
     normalized_path = relative_path.replace("\\", "/")
-
     windows_path = PureWindowsPath(relative_path)
 
     if windows_path.is_absolute() or windows_path.drive:
@@ -95,22 +95,40 @@ def validate_project_path(relative_path: str) -> Path:
     if ".." in requested_path.parts:
         raise ValueError("Path traversal is not allowed.")
 
-    resolved_path = (PROJECT_ROOT / requested_path).resolve()
+    # Reject symbolic links in every existing path component.
+    current_path = PROJECT_ROOT
 
+    for part in requested_path.parts:
+        current_path = current_path / part
+
+        if current_path.is_symlink():
+            raise ValueError("Symbolic links are not allowed.")
+
+    resolved_path = current_path.resolve()
+
+    # Prevent access outside the project root.
     try:
         resolved_path.relative_to(PROJECT_ROOT)
     except ValueError:
-        raise ValueError("Access outside the project directory is forbidden.")
+        raise ValueError(
+            "Access outside the project directory is forbidden."
+        ) from None
 
+    # Block restricted directories.
     relative_parts = resolved_path.relative_to(PROJECT_ROOT).parts
 
     if any(
         part.lower() in EXCLUDED_DIRECTORIES
         for part in relative_parts
     ):
-        raise ValueError("Access to restricted directories is forbidden.")
+        raise ValueError(
+            "Access to restricted directories is forbidden."
+        )
 
+    # Block sensitive files.
     if is_sensitive_file(resolved_path):
-        raise ValueError("Access to sensitive files is restricted.")
+        raise ValueError(
+            "Access to sensitive files is restricted."
+        )
 
     return resolved_path
