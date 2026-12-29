@@ -1,5 +1,6 @@
 
 # Import all models to register their tables
+import app.database.models  # noqa: F401
 from app.database.base import Base
 from app.database.connection import engine
 

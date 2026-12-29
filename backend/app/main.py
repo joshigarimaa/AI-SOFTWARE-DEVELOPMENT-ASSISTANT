@@ -8,6 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.routes.agent_execution import router as agent_execution_router
 from app.api.routes.agents import router as agents_router
+from app.api.routes.approval import router as approval_router
 from app.api.routes.code_file import router as code_file_router
 from app.api.routes.conversation import router as conversation_router
 from app.api.routes.document import router as document_router
@@ -43,6 +44,7 @@ app = FastAPI(
 
 # Register API routers
 app.include_router(agent_execution_router)
+app.include_router(approval_router)
 app.include_router(agents_router)
 app.include_router(health_router)
 app.include_router(github_router)

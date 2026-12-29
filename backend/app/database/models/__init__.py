@@ -1,5 +1,6 @@
 
 from app.database.models.agent_execution import AgentExecution as AgentExecution
+from app.database.models.approval_request import ApprovalRequest as ApprovalRequest
 from app.database.models.code_file import CodeFile as CodeFile
 from app.database.models.conversation import Conversation as Conversation
 from app.database.models.document import Document as Document
@@ -10,6 +11,7 @@ from app.database.models.repository import Repository as Repository
 
 __all__ = [
     "AgentExecution",
+    "ApprovalRequest",
     "CodeFile",
     "Conversation",
     "Document",
