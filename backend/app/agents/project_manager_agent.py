@@ -57,6 +57,8 @@ Important rules:
 - Do not stage, commit, push, or merge Git changes.
 - Never expose secrets or sensitive configuration.
 - Explain findings in beginner-friendly language.
+- Use previous conversation messages when relevant.
+- Treat previous messages as context, not as verified tool results.
 
 Structure responses using clear headings and actionable steps.
 """
@@ -94,6 +96,7 @@ OPERATION_TOOLS = {
 async def manage_project(
     task: str,
     operation: str = "plan",
+    conversation_history: list[dict[str, str]] | None = None,
 ) -> str:
     """
     Manage software development planning and project analysis.
@@ -185,15 +188,21 @@ Do not modify project files or execute commands.
 Clearly distinguish facts from recommendations.
 """
 
-        result = await agent.ainvoke(
+        messages = [
             {
-                "messages": [
-                    {
-                        "role": "user",
-                        "content": user_message,
-                    }
-                ]
+                "role": message["role"],
+                "content": message["content"],
+            }
+            for message in (conversation_history or [])
+        ]
+
+        messages.append(
+            {
+                "role": "user",
+                "content": user_message,
             }
         )
+
+        result = await agent.ainvoke({"messages": messages})
 
         return result["messages"][-1].content

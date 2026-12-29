@@ -32,6 +32,8 @@ Rules:
 - Never run tests unless explicitly requested.
 - Never claim a fix was applied.
 - Use beginner-friendly explanations.
+- Use previous conversation messages when relevant.
+- Treat previous messages as context, not as verified tool results.
 
 If tests are requested, execute them and report actual results.
 
@@ -49,6 +51,7 @@ async def debug_error(
     error_message: str,
     run_tests: bool = False,
     test_path: str = ".",
+    conversation_history: list[dict[str, str]] | None = None,
 ) -> str:
     """Diagnose software errors using RAG and MCP tools."""
 
@@ -112,15 +115,21 @@ async def debug_error(
         else:
             user_message += "Do not run tests."
 
-        result = await agent.ainvoke(
+        messages = [
             {
-                "messages": [
-                    {
-                        "role": "user",
-                        "content": user_message,
-                    }
-                ]
+                "role": message["role"],
+                "content": message["content"],
+            }
+            for message in (conversation_history or [])
+        ]
+
+        messages.append(
+            {
+                "role": "user",
+                "content": user_message,
             }
         )
+
+        result = await agent.ainvoke({"messages": messages})
 
         return result["messages"][-1].content

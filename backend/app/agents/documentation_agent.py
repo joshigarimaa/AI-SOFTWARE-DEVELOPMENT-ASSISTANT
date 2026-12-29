@@ -52,6 +52,8 @@ Important rules:
 - Generated documentation must remain text in the response.
 - Do not claim that documentation has been saved to a file.
 - Report MCP errors or unavailable information clearly.
+- Use previous conversation messages when relevant.
+- Treat previous messages as context, not as verified tool results.
 
 Documentation quality requirements:
 
@@ -113,6 +115,7 @@ VALID_OPERATIONS = {
 async def generate_documentation(
     operation: str = "explain",
     file_path: str | None = None,
+    conversation_history: list[dict[str, str]] | None = None,
 ) -> str:
     """
     Generate technical documentation using project source code
@@ -151,7 +154,6 @@ async def generate_documentation(
         )
 
     async with MCPAdapter(mcp) as adapter:
-
         available_tools = await adapter.list_tools()
 
         required_tool_names = {
@@ -278,15 +280,21 @@ Return the documentation as Markdown.
 Do not modify any project file.
 """
 
-        result = await agent.ainvoke(
+        messages = [
             {
-                "messages": [
-                    {
-                        "role": "user",
-                        "content": user_message,
-                    }
-                ]
+                "role": message["role"],
+                "content": message["content"],
+            }
+            for message in (conversation_history or [])
+        ]
+
+        messages.append(
+            {
+                "role": "user",
+                "content": user_message,
             }
         )
+
+        result = await agent.ainvoke({"messages": messages})
 
         return result["messages"][-1].content

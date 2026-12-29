@@ -2,6 +2,13 @@
 from typing import Literal, NotRequired, TypedDict
 
 
+class ConversationMessage(TypedDict):
+    """A single message from conversation history."""
+
+    role: Literal["user", "assistant"]
+    content: str
+
+
 class AgentState(TypedDict):
     """Shared state passed between LangGraph nodes."""
 
@@ -14,6 +21,9 @@ class AgentState(TypedDict):
         "documentation",
         "project_manager",
     ]
+
+    # Conversation memory
+    conversation_history: NotRequired[list[ConversationMessage]]
 
     file_path: NotRequired[str | None]
     error_message: NotRequired[str | None]

@@ -31,10 +31,15 @@ Important rules:
 - Clearly mention when a tool fails.
 - Do not modify source code.
 - Do not execute arbitrary commands.
+- Use previous conversation messages when relevant.
+- Treat previous messages as context, not as verified tool results.
 """
 
 
-async def analyze_code(file_path: str) -> str:
+async def analyze_code(
+    file_path: str,
+    conversation_history: list[dict[str, str]] | None = None,
+) -> str:
     """
     Analyze a Python file using existing MCP analysis tools
     and the Groq-powered LangGraph agent.
@@ -71,19 +76,25 @@ async def analyze_code(file_path: str) -> str:
             name="code_analysis_agent",
         )
 
-        result = await agent.ainvoke(
+        messages = [
             {
-                "messages": [
-                    {
-                        "role": "user",
-                        "content": (
-                            f"Perform a complete code analysis "
-                            f"of this Python file: {file_path}"
-                        ),
-                    }
-                ]
+                "role": message["role"],
+                "content": message["content"],
+            }
+            for message in (conversation_history or [])
+        ]
+
+        messages.append(
+            {
+                "role": "user",
+                "content": (
+                    f"Perform a complete code analysis "
+                    f"of this Python file: {file_path}"
+                ),
             }
         )
+
+        result = await agent.ainvoke({"messages": messages})
 
         final_message = result["messages"][-1]
 

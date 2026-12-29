@@ -16,8 +16,11 @@ AGENT_CASES = [
         "code_analysis",
         "analyze_code",
         {"task": "Analyze this file", "file_path": "app/main.py"},
-        ("app/main.py",),
-        {},
+        (),
+        {
+            "file_path": "app/main.py",
+            "conversation_history": [],
+        },
     ),
     (
         "debugging",
@@ -28,6 +31,7 @@ AGENT_CASES = [
             "error_message": "Fix this error",
             "run_tests": False,
             "test_path": ".",
+            "conversation_history": [],
         },
     ),
     (
@@ -39,6 +43,7 @@ AGENT_CASES = [
             "file_path": "app/main.py",
             "run_tests": False,
             "test_path": ".",
+            "conversation_history": [],
         },
     ),
     (
@@ -46,21 +51,33 @@ AGENT_CASES = [
         "review_code",
         {"task": "Review the code"},
         (),
-        {"review_type": "changes", "file_path": None},
+        {
+            "review_type": "changes",
+            "file_path": None,
+            "conversation_history": [],
+        },
     ),
     (
         "documentation",
         "generate_documentation",
         {"task": "Explain the project"},
         (),
-        {"operation": "explain", "file_path": None},
+        {
+            "operation": "explain",
+            "file_path": None,
+            "conversation_history": [],
+        },
     ),
     (
         "project_manager",
         "manage_project",
         {"task": "Create a project plan"},
         (),
-        {"task": "Create a project plan", "operation": "plan"},
+        {
+            "task": "Create a project plan",
+            "operation": "plan",
+            "conversation_history": [],
+        },
     ),
 ]
 
