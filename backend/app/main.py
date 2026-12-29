@@ -7,6 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.routes.agent_execution import router as agent_execution_router
+from app.api.routes.agents import router as agents_router
 from app.api.routes.code_file import router as code_file_router
 from app.api.routes.conversation import router as conversation_router
 from app.api.routes.document import router as document_router
@@ -24,7 +25,7 @@ load_dotenv()
 # Application configuration
 APP_NAME = os.getenv(
     "APP_NAME",
-    "AI Software Development Assistant"
+    "AI Software Development Assistant",
 )
 
 DEBUG = os.getenv("DEBUG", "False").lower() == "true"
@@ -32,12 +33,17 @@ DEBUG = os.getenv("DEBUG", "False").lower() == "true"
 # Initialize FastAPI
 app = FastAPI(
     title=APP_NAME,
-    description="An AI-powered assistant for software development using RAG, MCP, and AI Agents.",
+    description=(
+        "An AI-powered assistant for software development "
+        "using RAG, MCP, and AI Agents."
+    ),
     version="1.0.0",
-    debug=DEBUG
+    debug=DEBUG,
 )
 
+# Register API routers
 app.include_router(agent_execution_router)
+app.include_router(agents_router)
 app.include_router(health_router)
 app.include_router(github_router)
 app.include_router(repository_router)
@@ -48,11 +54,12 @@ app.include_router(conversation_router)
 app.include_router(message_router)
 app.include_router(rag_router)
 
+
 @app.get("/")
 def home():
     return {
         "message": "Welcome to AI Software Development Assistant!",
-        "status": "Running"
+        "status": "Running",
     }
 
 
@@ -65,12 +72,12 @@ def database_health():
         return {
             "status": "healthy",
             "database": "connected",
-            "message": "PostgreSQL connection successful"
+            "message": "PostgreSQL connection successful",
         }
 
-    except SQLAlchemyError as e:
+    except SQLAlchemyError as exc:
         return {
             "status": "unhealthy",
             "database": "disconnected",
-            "error": str(e)
+            "error": str(exc),
         }
