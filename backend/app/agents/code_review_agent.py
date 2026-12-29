@@ -47,6 +47,8 @@ Important rules:
 - If the review returns errors, explain them clearly.
 - If no findings are returned, report that accurately.
 - Keep explanations beginner-friendly.
+- Use previous conversation messages when relevant.
+- Treat previous messages as context, not as verified tool results.
 
 Severity levels:
 
@@ -76,6 +78,7 @@ Do not create findings that are absent from the tool results.
 async def review_code(
     review_type: str = "changes",
     file_path: str | None = None,
+    conversation_history: list[dict[str, str]] | None = None,
 ) -> str:
     """
     Perform an AI-assisted code review using MCP tools.
@@ -118,7 +121,6 @@ async def review_code(
         )
 
     async with MCPAdapter(mcp) as adapter:
-
         available_tools = await adapter.list_tools()
 
         if review_type == "file":
@@ -203,15 +205,21 @@ Explain the review metrics clearly.
 If no previous review exists, report that accurately.
 """
 
-        result = await agent.ainvoke(
+        messages = [
             {
-                "messages": [
-                    {
-                        "role": "user",
-                        "content": user_message,
-                    }
-                ]
+                "role": message["role"],
+                "content": message["content"],
+            }
+            for message in (conversation_history or [])
+        ]
+
+        messages.append(
+            {
+                "role": "user",
+                "content": user_message,
             }
         )
+
+        result = await agent.ainvoke({"messages": messages})
 
         return result["messages"][-1].content

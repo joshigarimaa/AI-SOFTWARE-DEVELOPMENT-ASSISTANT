@@ -1,3 +1,4 @@
+
 from app.database.models.message import Message
 from app.schemas.message import MessageCreate, MessageUpdate
 from sqlalchemy.orm import Session
@@ -8,7 +9,6 @@ def create_message(
     db: Session,
     message: MessageCreate
 ):
-
     db_message = Message(
         **message.model_dump()
     )
@@ -25,7 +25,6 @@ def get_message(
     db: Session,
     message_id: int
 ):
-
     return db.query(Message).filter(
         Message.id == message_id
     ).first()
@@ -33,19 +32,20 @@ def get_message(
 
 # Get all messages
 def get_all_messages(db: Session):
-
     return db.query(Message).all()
 
 
-# Get messages by conversation ID
+# Get messages by conversation ID in chronological order
 def get_messages_by_conversation(
     db: Session,
     conversation_id: int
 ):
-
-    return db.query(Message).filter(
-        Message.conversation_id == conversation_id
-    ).all()
+    return (
+        db.query(Message)
+        .filter(Message.conversation_id == conversation_id)
+        .order_by(Message.created_at.asc(), Message.id.asc())
+        .all()
+    )
 
 
 # Update a message
@@ -54,7 +54,6 @@ def update_message(
     message_id: int,
     message_data: MessageUpdate
 ):
-
     db_message = get_message(
         db,
         message_id
@@ -81,7 +80,6 @@ def delete_message(
     db: Session,
     message_id: int
 ):
-
     db_message = get_message(
         db,
         message_id

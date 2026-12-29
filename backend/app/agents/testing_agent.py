@@ -44,6 +44,8 @@ Important rules:
 - When execution is enabled, use only the requested test path.
 - Clearly report when an MCP tool fails or information is unavailable.
 - Explain findings in beginner-friendly language.
+- Use previous conversation messages when relevant.
+- Treat previous messages as context, not as verified tool results.
 
 Structure your final response using these sections:
 
@@ -66,6 +68,7 @@ async def analyze_tests(
     file_path: str,
     run_tests: bool = False,
     test_path: str = ".",
+    conversation_history: list[dict[str, str]] | None = None,
 ) -> str:
     """
     Analyze Python source code and suggest pytest test cases.
@@ -152,15 +155,21 @@ Do not modify project files.
 Provide your report using the required response structure.
 """
 
-        result = await agent.ainvoke(
+        messages = [
             {
-                "messages": [
-                    {
-                        "role": "user",
-                        "content": user_message,
-                    }
-                ]
+                "role": message["role"],
+                "content": message["content"],
+            }
+            for message in (conversation_history or [])
+        ]
+
+        messages.append(
+            {
+                "role": "user",
+                "content": user_message,
             }
         )
+
+        result = await agent.ainvoke({"messages": messages})
 
         return result["messages"][-1].content

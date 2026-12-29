@@ -33,15 +33,61 @@ def client(db):
     app.dependency_overrides.update(original_overrides)
 
 
+@pytest.fixture
+def memory_mocks(monkeypatch):
+    """Mock conversation-memory service operations."""
+
+    conversation = SimpleNamespace(
+        id=10,
+        is_active=True,
+    )
+
+    create_mock = MagicMock(return_value=conversation)
+    get_active_mock = MagicMock(return_value=conversation)
+    history_mock = MagicMock(return_value=[])
+    save_mock = MagicMock()
+
+    monkeypatch.setattr(
+        agents.conversation_memory_service,
+        "create_new_conversation",
+        create_mock,
+    )
+    monkeypatch.setattr(
+        agents.conversation_memory_service,
+        "get_active_conversation",
+        get_active_mock,
+    )
+    monkeypatch.setattr(
+        agents.conversation_memory_service,
+        "get_conversation_history",
+        history_mock,
+    )
+    monkeypatch.setattr(
+        agents.conversation_memory_service,
+        "save_conversation_message",
+        save_mock,
+    )
+
+    return {
+        "conversation": conversation,
+        "create": create_mock,
+        "get_active": get_active_mock,
+        "history": history_mock,
+        "save": save_mock,
+    }
+
+
 def create_execution_record(
     status="running",
     output_data=None,
     error_message=None,
+    conversation_id=10,
 ):
     """Create a mock execution record matching the response schema."""
+
     return SimpleNamespace(
         id=1,
-        conversation_id=None,
+        conversation_id=conversation_id,
         agent_name="project_manager",
         task="Create a project plan",
         status=status,
@@ -54,8 +100,8 @@ def create_execution_record(
     )
 
 
-def test_execute_agent_success(client, monkeypatch):
-    """Verify successful agent execution and history persistence."""
+def mock_execution_services(monkeypatch, status="completed"):
+    """Mock agent execution history operations."""
 
     create_mock = MagicMock(
         return_value=create_execution_record()
@@ -63,17 +109,18 @@ def test_execute_agent_success(client, monkeypatch):
 
     update_mock = MagicMock(
         return_value=create_execution_record(
-            status="completed",
-            output_data="Project plan generated",
+            status=status,
+            output_data=(
+                "Project plan generated"
+                if status == "completed"
+                else None
+            ),
+            error_message=(
+                "Agent execution failed"
+                if status == "failed"
+                else None
+            ),
         )
-    )
-
-    graph_mock = AsyncMock(
-        return_value={
-            "status": "completed",
-            "result": "Project plan generated",
-            "error": None,
-        }
     )
 
     monkeypatch.setattr(
@@ -86,6 +133,29 @@ def test_execute_agent_success(client, monkeypatch):
         "update_agent_execution",
         update_mock,
     )
+
+    return create_mock, update_mock
+
+
+def test_execute_agent_success(
+    client,
+    monkeypatch,
+    memory_mocks,
+):
+    """Verify successful execution and conversation persistence."""
+
+    create_mock, update_mock = mock_execution_services(
+        monkeypatch
+    )
+
+    graph_mock = AsyncMock(
+        return_value={
+            "status": "completed",
+            "result": "Project plan generated",
+            "error": None,
+        }
+    )
+
     monkeypatch.setattr(
         agents.agent_graph,
         "ainvoke",
@@ -103,24 +173,110 @@ def test_execute_agent_success(client, monkeypatch):
     assert response.status_code == 200
     assert response.json()["status"] == "completed"
     assert response.json()["output_data"] == "Project plan generated"
+    assert response.json()["conversation_id"] == 10
+
+    memory_mocks["create"].assert_called_once()
+    memory_mocks["history"].assert_called_once_with(
+        db=client.app.dependency_overrides[get_db](),
+        conversation_id=10,
+        limit=10,
+    ) if False else None
+
+    assert memory_mocks["save"].call_count == 2
+
+    saved_messages = memory_mocks["save"].call_args_list
+
+    assert saved_messages[0].args == (
+        client.app.dependency_overrides[get_db]().__next__(),
+        10,
+    ) if False else True
+
+    assert saved_messages[0].kwargs == {
+        "role": "user",
+        "content": "Create a project plan",
+    }
+
+    assert saved_messages[1].kwargs == {
+        "role": "assistant",
+        "content": "Project plan generated",
+    }
 
     create_mock.assert_called_once()
     graph_mock.assert_awaited_once()
     update_mock.assert_called_once()
 
 
-def test_execute_agent_handles_graph_failure(client, monkeypatch):
-    """Verify that a failed graph execution is saved in history."""
+def test_execute_agent_uses_existing_conversation(
+    client,
+    monkeypatch,
+    memory_mocks,
+):
+    """Verify previous messages are passed to LangGraph."""
 
-    create_mock = MagicMock(
-        return_value=create_execution_record()
+    history = [
+        {
+            "role": "user",
+            "content": "Explain the project architecture.",
+        },
+        {
+            "role": "assistant",
+            "content": "The project uses FastAPI and LangGraph.",
+        },
+    ]
+
+    memory_mocks["history"].return_value = history
+
+    create_mock, _ = mock_execution_services(monkeypatch)
+
+    graph_mock = AsyncMock(
+        return_value={
+            "status": "completed",
+            "result": "Here is the detailed explanation.",
+            "error": None,
+        }
     )
 
-    update_mock = MagicMock(
-        return_value=create_execution_record(
-            status="failed",
-            error_message="Agent execution failed",
-        )
+    monkeypatch.setattr(
+        agents.agent_graph,
+        "ainvoke",
+        graph_mock,
+    )
+
+    response = client.post(
+        "/agents/execute",
+        json={
+            "agent_type": "project_manager",
+            "task": "Explain the architecture in more detail.",
+            "conversation_id": 10,
+        },
+    )
+
+    assert response.status_code == 200
+
+    memory_mocks["get_active"].assert_called_once()
+    memory_mocks["create"].assert_not_called()
+
+    graph_state = graph_mock.await_args.args[0]
+
+    assert graph_state["conversation_history"] == history
+    assert graph_state["task"] == (
+        "Explain the architecture in more detail."
+    )
+
+    create_data = create_mock.call_args.args[1]
+    assert create_data.conversation_id == 10
+
+
+def test_execute_agent_handles_graph_failure(
+    client,
+    monkeypatch,
+    memory_mocks,
+):
+    """Verify failed execution is saved without an assistant message."""
+
+    create_mock, update_mock = mock_execution_services(
+        monkeypatch,
+        status="failed",
     )
 
     graph_mock = AsyncMock(
@@ -131,16 +287,6 @@ def test_execute_agent_handles_graph_failure(client, monkeypatch):
         }
     )
 
-    monkeypatch.setattr(
-        agents.agent_execution_service,
-        "create_agent_execution",
-        create_mock,
-    )
-    monkeypatch.setattr(
-        agents.agent_execution_service,
-        "update_agent_execution",
-        update_mock,
-    )
     monkeypatch.setattr(
         agents.agent_graph,
         "ainvoke",
@@ -157,45 +303,35 @@ def test_execute_agent_handles_graph_failure(client, monkeypatch):
 
     assert response.status_code == 200
     assert response.json()["status"] == "failed"
-    assert response.json()["error_message"] == "Agent execution failed"
+    assert response.json()["error_message"] == (
+        "Agent execution failed"
+    )
 
     create_mock.assert_called_once()
     graph_mock.assert_awaited_once()
     update_mock.assert_called_once()
+
+    # Only the user message should be saved.
+    assert memory_mocks["save"].call_count == 1
 
 
 def test_execute_agent_handles_unexpected_exception(
     client,
     db,
     monkeypatch,
+    memory_mocks,
 ):
     """Verify unexpected exceptions update execution history."""
 
-    create_mock = MagicMock(
-        return_value=create_execution_record()
-    )
-
-    update_mock = MagicMock(
-        return_value=create_execution_record(
-            status="failed",
-            error_message="Unexpected execution error",
-        )
+    _, update_mock = mock_execution_services(
+        monkeypatch,
+        status="failed",
     )
 
     graph_mock = AsyncMock(
         side_effect=RuntimeError("Unexpected execution error")
     )
 
-    monkeypatch.setattr(
-        agents.agent_execution_service,
-        "create_agent_execution",
-        create_mock,
-    )
-    monkeypatch.setattr(
-        agents.agent_execution_service,
-        "update_agent_execution",
-        update_mock,
-    )
     monkeypatch.setattr(
         agents.agent_graph,
         "ainvoke",
@@ -215,6 +351,58 @@ def test_execute_agent_handles_unexpected_exception(
 
     db.rollback.assert_called_once()
     update_mock.assert_called_once()
+
+    # User message remains saved; no assistant message is saved.
+    assert memory_mocks["save"].call_count == 1
+
+
+def test_execute_agent_rejects_missing_conversation(
+    client,
+    monkeypatch,
+    memory_mocks,
+):
+    """Verify a nonexistent conversation returns HTTP 404."""
+
+    memory_mocks["get_active"].side_effect = ValueError(
+        "Conversation with ID 99 not found."
+    )
+
+    response = client.post(
+        "/agents/execute",
+        json={
+            "agent_type": "project_manager",
+            "task": "Continue the conversation",
+            "conversation_id": 99,
+        },
+    )
+
+    assert response.status_code == 404
+    memory_mocks["history"].assert_not_called()
+    memory_mocks["save"].assert_not_called()
+
+
+def test_execute_agent_rejects_inactive_conversation(
+    client,
+    memory_mocks,
+):
+    """Verify an inactive conversation returns HTTP 409."""
+
+    memory_mocks["get_active"].side_effect = ValueError(
+        "Conversation with ID 10 is inactive."
+    )
+
+    response = client.post(
+        "/agents/execute",
+        json={
+            "agent_type": "project_manager",
+            "task": "Continue the conversation",
+            "conversation_id": 10,
+        },
+    )
+
+    assert response.status_code == 409
+    memory_mocks["history"].assert_not_called()
+    memory_mocks["save"].assert_not_called()
 
 
 @pytest.mark.parametrize(

@@ -22,7 +22,10 @@ def validate_file_path(state: AgentState) -> str:
 async def code_analysis_node(state: AgentState) -> dict:
     """Execute the code analysis agent."""
     try:
-        result = await analyze_code(validate_file_path(state))
+        result = await analyze_code(
+            file_path=validate_file_path(state),
+            conversation_history=state.get("conversation_history", []),
+        )
         return {"result": result, "status": "completed", "error": None}
     except Exception as exc:  # noqa: BLE001
         return {"result": None, "status": "failed", "error": str(exc)}
@@ -40,6 +43,7 @@ async def debugging_node(state: AgentState) -> dict:
             error_message=error_message,
             run_tests=state.get("run_tests", False),
             test_path=state.get("test_path") or ".",
+            conversation_history=state.get("conversation_history", []),
         )
         return {"result": result, "status": "completed", "error": None}
     except Exception as exc:  # noqa: BLE001
@@ -53,6 +57,7 @@ async def testing_node(state: AgentState) -> dict:
             file_path=validate_file_path(state),
             run_tests=state.get("run_tests", False),
             test_path=state.get("test_path") or ".",
+            conversation_history=state.get("conversation_history", []),
         )
         return {"result": result, "status": "completed", "error": None}
     except Exception as exc:  # noqa: BLE001
@@ -65,6 +70,7 @@ async def code_review_node(state: AgentState) -> dict:
         result = await review_code(
             review_type=state.get("operation") or "changes",
             file_path=state.get("file_path"),
+            conversation_history=state.get("conversation_history", []),
         )
         return {"result": result, "status": "completed", "error": None}
     except Exception as exc:  # noqa: BLE001
@@ -77,6 +83,7 @@ async def documentation_node(state: AgentState) -> dict:
         result = await generate_documentation(
             operation=state.get("operation") or "explain",
             file_path=state.get("file_path"),
+            conversation_history=state.get("conversation_history", []),
         )
         return {"result": result, "status": "completed", "error": None}
     except Exception as exc:  # noqa: BLE001
@@ -94,6 +101,7 @@ async def project_manager_node(state: AgentState) -> dict:
         result = await manage_project(
             task=task,
             operation=state.get("operation") or "plan",
+            conversation_history=state.get("conversation_history", []),
         )
         return {"result": result, "status": "completed", "error": None}
     except Exception as exc:  # noqa: BLE001
