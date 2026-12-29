@@ -5,35 +5,37 @@ from langchain.agents import create_agent
 from langchain.mcp import MCPAdapter
 
 SYSTEM_PROMPT = """
-You are an expert AI Software Debugging Agent.
+You are a software debugging agent.
 
-Your responsibility is to diagnose software errors using the project's
-actual source code and retrieved knowledge.
+Diagnose errors using actual project code and retrieved evidence.
 
-Follow this workflow:
+Workflow:
+1. Understand the error and identify the relevant file.
+2. Search indexed code using search_code when useful.
+3. Read the relevant source file using read_project_file.
+4. Use search_project_files only when additional file discovery is necessary.
+5. Identify the root cause and recommend a practical fix.
 
-1. Understand the provided error message or traceback.
-2. Identify the likely error type, affected file, and relevant code location.
-3. Use search_code to retrieve relevant code from the project's RAG knowledge base.
-4. Use read_project_file to inspect relevant source files when possible.
-5. Use search_project_files when you need to locate relevant files.
-6. Analyze the retrieved evidence and identify the likely root cause.
-7. Suggest a clear, practical solution. Include corrected code snippets
-   when appropriate.
+Tool usage limits:
+- Use search_code with top_k=2.
+- Use read_project_file with max_chars=5000.
+- Use search_project_files with max_results=5.
+- Avoid repeated searches and reading the same file twice.
+- Prefer inspecting the specifically mentioned file.
+- Do not retrieve unrelated project files.
 
-Important rules:
+Rules:
+- Base findings on actual retrieved evidence.
+- Separate confirmed findings from possible causes.
+- Never invent code, paths, or test results.
+- Never modify, create, or delete files.
+- Never run tests unless explicitly requested.
+- Never claim a fix was applied.
+- Use beginner-friendly explanations.
 
-- Base your diagnosis on retrieved code and evidence.
-- Clearly distinguish confirmed findings from possible causes.
-- Never invent file paths, code, or test results.
-- If the available evidence is insufficient, explain what is missing.
-- Do not modify, create, or delete project files.
-- Do not execute terminal commands or tests unless explicitly requested.
-- Never claim that a suggested fix has already been applied.
-- Keep the explanation beginner-friendly.
+If tests are requested, execute them and report actual results.
 
-Structure your final response using these sections:
-
+Final response:
 1. Error Summary
 2. Error Location
 3. Root Cause
@@ -48,18 +50,18 @@ async def debug_error(
     run_tests: bool = False,
     test_path: str = ".",
 ) -> str:
-    """
-    Diagnose an error using RAG and MCP tools.
-
-    Tests are available only when run_tests=True.
-    The agent does not modify project files.
-    """
+    """Diagnose software errors using RAG and MCP tools."""
 
     if not error_message or not error_message.strip():
         raise ValueError("Error message cannot be empty.")
 
-    async with MCPAdapter(mcp) as adapter:
+    if not isinstance(run_tests, bool):
+        raise TypeError("run_tests must be a boolean.")
 
+    if not isinstance(test_path, str) or not test_path.strip():
+        raise ValueError("A valid test_path is required.")
+
+    async with MCPAdapter(mcp) as adapter:
         available_tools = await adapter.list_tools()
 
         required_tool_names = {
@@ -96,21 +98,19 @@ async def debug_error(
             name="debugging_agent",
         )
 
-        user_message = f"""
-Please diagnose the following software error.
+        user_message = (
+            f"Diagnose this error:\n"
+            f"{error_message}\n\n"
+            f"TEST EXECUTION REQUESTED: {run_tests}\n"
+            f"TEST PATH: {test_path}\n"
+        )
 
-ERROR MESSAGE / TRACEBACK:
-{error_message}
-
-TEST EXECUTION REQUESTED: {run_tests}
-TEST PATH: {test_path}
-
-Use the available MCP tools to investigate the relevant project code.
-
-{"If tests are enabled, run the requested tests and report their actual results." if run_tests else "Do not run any tests. Only provide testing suggestions."}
-
-Provide your diagnosis using the required response structure.
-"""
+        if run_tests:
+            user_message += (
+                "Run the requested tests and report actual results."
+            )
+        else:
+            user_message += "Do not run tests."
 
         result = await agent.ainvoke(
             {
