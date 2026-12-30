@@ -28,6 +28,7 @@ router = APIRouter(
 
 def get_interrupt_proposal(result: dict) -> dict | None:
     """Extract and validate the first LangGraph interrupt proposal."""
+
     interrupts = result.get("__interrupt__")
 
     if not interrupts:
@@ -36,10 +37,14 @@ def get_interrupt_proposal(result: dict) -> dict | None:
     interrupt_value = interrupts[0].value
 
     if not isinstance(interrupt_value, dict):
-        raise TypeError("Invalid approval proposal returned by the agent.")
+        raise TypeError(
+            "Invalid approval proposal returned by the agent."
+        )
 
     if interrupt_value.get("action_type") != "run_tests":
-        raise ValueError("Unsupported approval action requested.")
+        raise ValueError(
+            "Unsupported approval action requested."
+        )
 
     test_path = _validate_test_path(
         interrupt_value.get("test_path") or "."
@@ -64,10 +69,12 @@ def get_interrupt_proposal(result: dict) -> dict | None:
 async def execute_agent(
     request: AgentExecutionRequest,
     http_request: Request,
-    current_user=Depends(require_permission("execute_agents")),
+    current_user=Depends(
+        require_permission("execute_agents")
+    ),
     db: Session = Depends(get_db),
 ):
-    """Execute an AI agent with persistent conversation memory."""
+    """Execute an AI agent with authenticated conversation ownership."""
 
     # Step 1: Create or validate the conversation.
     try:
@@ -76,8 +83,10 @@ async def execute_agent(
                 conversation_memory_service.create_new_conversation(
                     db,
                     title=request.task[:255],
+                    user_id=str(current_user.id),
                 )
             )
+
         else:
             conversation = (
                 conversation_memory_service.get_active_conversation(
@@ -85,6 +94,19 @@ async def execute_agent(
                     request.conversation_id,
                 )
             )
+
+            # Prevent access to another user's conversation.
+            if (
+                conversation.user_id is None
+                or str(conversation.user_id) != str(current_user.id)
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=(
+                        "You do not have permission to access "
+                        "this conversation."
+                    ),
+                )
 
     except ValueError as exc:
         raise HTTPException(
@@ -117,6 +139,7 @@ async def execute_agent(
 
     except Exception as exc:
         db.rollback()
+
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Unable to prepare conversation memory.",
@@ -140,6 +163,7 @@ async def execute_agent(
 
     except Exception as exc:
         db.rollback()
+
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Unable to create agent execution history.",
@@ -150,11 +174,16 @@ async def execute_agent(
         agent_state = request.model_dump(
             exclude={"conversation_id"}
         )
+
         agent_state["conversation_history"] = conversation_history
 
         # Preserve module-level graph compatibility for unit tests.
         graph = (
-            getattr(http_request.app.state, "agent_graph", None)
+            getattr(
+                http_request.app.state,
+                "agent_graph",
+                None,
+            )
             or agent_graph
         )
 
@@ -177,12 +206,14 @@ async def execute_agent(
                 db,
                 ApprovalRequestCreate(
                     execution_id=execution.id,
-                    requested_by="agent_workflow",
+                    requested_by=current_user.username,
                     action_type=proposal["action_type"],
                     title=proposal["title"],
                     description=proposal["description"],
                     action_payload=proposal["action_payload"],
-                    expires_at=datetime.now(UTC) + timedelta(minutes=30),
+                    expires_at=(
+                        datetime.now(UTC) + timedelta(minutes=30)
+                    ),
                 ),
             )
 
@@ -211,14 +242,20 @@ async def execute_agent(
 
             return AgentExecutionResponse.model_validate(
                 updated_execution
-            ).model_copy(update={"approval_id": approval.id})
+            ).model_copy(
+                update={"approval_id": approval.id}
+            )
 
         # Step 6: Handle normal completion or agent failure.
         completed_at = datetime.now(UTC)
+
         execution_status = result.get("status", "failed")
         assistant_response = result.get("result")
 
-        if execution_status == "completed" and assistant_response:
+        if (
+            execution_status == "completed"
+            and assistant_response
+        ):
             conversation_memory_service.save_conversation_message(
                 db,
                 conversation_id,
@@ -249,14 +286,16 @@ async def execute_agent(
     except Exception as exc:
         db.rollback()
 
-        failed_execution = agent_execution_service.update_agent_execution(
-            db,
-            execution.id,
-            AgentExecutionUpdate(
-                status="failed",
-                error_message=str(exc),
-                completed_at=datetime.now(UTC),
-            ),
+        failed_execution = (
+            agent_execution_service.update_agent_execution(
+                db,
+                execution.id,
+                AgentExecutionUpdate(
+                    status="failed",
+                    error_message=str(exc),
+                    completed_at=datetime.now(UTC),
+                ),
+            )
         )
 
         if not failed_execution:
