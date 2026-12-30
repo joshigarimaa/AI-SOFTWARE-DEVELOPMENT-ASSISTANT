@@ -59,6 +59,7 @@ def memory_mocks(monkeypatch):
     conversation = SimpleNamespace(
         id=10,
         is_active=True,
+        user_id="1",
     )
 
     create_mock = MagicMock(return_value=conversation)
@@ -197,6 +198,10 @@ def test_execute_agent_success(
     assert response.json()["conversation_id"] == 10
 
     memory_mocks["create"].assert_called_once()
+
+    create_kwargs = memory_mocks["create"].call_args.kwargs
+    assert create_kwargs["user_id"] == "1"
+
     memory_mocks["history"].assert_called_once()
     assert memory_mocks["save"].call_count == 2
 
@@ -535,6 +540,7 @@ def test_execute_agent_waits_for_test_approval(
     assert approval_data.action_payload == {
         "test_path": "."
     }
+    assert approval_data.requested_by == "authorized_user"
 
     update_execution_mock.assert_called_once()
 
@@ -638,7 +644,73 @@ def test_execute_agent_allows_user_with_permission(client):
         },
     )
 
-    # Execution reaches the mocked services only if permission succeeds.
-    # This test checks the dependency separately through the existing
-    # successful execution test.
     assert response.status_code != 403
+
+
+def test_execute_agent_rejects_another_users_conversation(
+    client,
+    memory_mocks,
+    monkeypatch,
+):
+    """Verify users cannot access another user's conversation."""
+
+    memory_mocks["conversation"].user_id = "2"
+
+    graph_mock = AsyncMock()
+
+    monkeypatch.setattr(
+        agents.agent_graph,
+        "ainvoke",
+        graph_mock,
+    )
+
+    response = client.post(
+        "/agents/execute",
+        json={
+            "agent_type": "project_manager",
+            "task": "Access another user's conversation",
+            "conversation_id": 10,
+        },
+    )
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == (
+        "You do not have permission to access this conversation."
+    )
+
+    memory_mocks["history"].assert_not_called()
+    memory_mocks["save"].assert_not_called()
+    graph_mock.assert_not_awaited()
+
+
+def test_execute_agent_rejects_conversation_without_owner(
+    client,
+    memory_mocks,
+    monkeypatch,
+):
+    """Verify conversations without an owner cannot be accessed."""
+
+    memory_mocks["conversation"].user_id = None
+
+    graph_mock = AsyncMock()
+
+    monkeypatch.setattr(
+        agents.agent_graph,
+        "ainvoke",
+        graph_mock,
+    )
+
+    response = client.post(
+        "/agents/execute",
+        json={
+            "agent_type": "project_manager",
+            "task": "Access an unowned conversation",
+            "conversation_id": 10,
+        },
+    )
+
+    assert response.status_code == 403
+
+    memory_mocks["history"].assert_not_called()
+    memory_mocks["save"].assert_not_called()
+    graph_mock.assert_not_awaited()

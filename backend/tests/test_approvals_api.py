@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from app.api.routes import approval
+from app.api.routes.auth import get_current_user
 from app.database.session import get_db
 from app.main import app
 from fastapi.testclient import TestClient
@@ -17,14 +18,33 @@ def db():
 
 
 @pytest.fixture
-def client(db):
-    """Provide a test client with a mocked database dependency."""
+def admin_user():
+    """Provide an authenticated superuser."""
+    return SimpleNamespace(
+        id=1,
+        username="admin",
+        is_active=True,
+        is_superuser=True,
+        roles=[],
+    )
+
+
+@pytest.fixture
+def client(db, admin_user):
+    """Provide a test client with mocked DB and admin authentication."""
 
     def override_get_db():
         yield db
 
+    def override_get_current_user():
+        return admin_user
+
     original_overrides = app.dependency_overrides.copy()
+
     app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_current_user] = (
+        override_get_current_user
+    )
 
     with TestClient(app) as test_client:
         yield test_client
@@ -33,10 +53,27 @@ def client(db):
     app.dependency_overrides.update(original_overrides)
 
 
+def authenticate_as(user):
+    """Override authentication with a selected test user."""
+    app.dependency_overrides[get_current_user] = lambda: user
+
+
+def create_normal_user():
+    """Create an authenticated user without approval permissions."""
+    return SimpleNamespace(
+        id=2,
+        username="normal_user",
+        is_active=True,
+        is_superuser=False,
+        roles=[],
+    )
+
+
 def create_approval_record(
     approval_id=1,
     status="pending",
     execution_id=None,
+    requested_by="testing_agent",
 ):
     """Create a mock standalone approval record."""
 
@@ -45,7 +82,7 @@ def create_approval_record(
     return SimpleNamespace(
         id=approval_id,
         execution_id=execution_id,
-        requested_by="testing_agent",
+        requested_by=requested_by,
         action_type="run_tests",
         title="Run project tests",
         description="Request permission to execute pytest.",
@@ -80,7 +117,7 @@ def create_linked_approval_record(
     return SimpleNamespace(
         id=approval_id,
         execution_id=execution_id,
-        requested_by="agent_workflow",
+        requested_by="admin",
         action_type="run_tests",
         title="Approve test execution",
         description="Permission to execute backend tests.",
@@ -167,6 +204,14 @@ def create_decision_payload(decision="approved"):
     }
 
 
+def mock_linked_approval_owner(db, owner_id):
+    """Configure the mocked conversation ownership lookup."""
+
+    db.query.return_value.join.return_value.filter.return_value.scalar.return_value = (
+        str(owner_id)
+    )
+
+
 # ---------------------------------------------------------------------
 # Standalone approval API tests
 # ---------------------------------------------------------------------
@@ -198,16 +243,13 @@ def test_create_approval_success(client, monkeypatch):
     create_mock.assert_called_once()
 
 
-def test_create_approval_with_invalid_execution(client, monkeypatch):
+def test_create_approval_with_invalid_execution(
+    client,
+    db,
+):
     """Verify nonexistent execution returns HTTP 404."""
 
-    monkeypatch.setattr(
-        approval.approval_service,
-        "create_approval_request",
-        MagicMock(
-            side_effect=ValueError("Agent execution not found.")
-        ),
-    )
+    db.query.return_value.filter.return_value.first.return_value = None
 
     response = client.post(
         "/approvals/",
@@ -236,7 +278,7 @@ def test_create_approval_rejects_invalid_payload(client):
 
 
 def test_get_all_approvals(client, monkeypatch):
-    """Verify retrieving all approval requests."""
+    """Verify an admin can retrieve all approval requests."""
 
     expected_approvals = [
         create_approval_record(approval_id=1),
@@ -308,7 +350,6 @@ def test_get_single_approval(client, monkeypatch):
 
     assert response.status_code == 200
     assert response.json()["id"] == 1
-    assert response.json()["status"] == "pending"
 
     get_mock.assert_called_once()
 
@@ -369,14 +410,6 @@ def test_decide_nonexistent_approval(client, monkeypatch):
         MagicMock(return_value=None),
     )
 
-    monkeypatch.setattr(
-        approval.approval_service,
-        "decide_approval_request",
-        MagicMock(
-            side_effect=ValueError("Approval request not found.")
-        ),
-    )
-
     response = client.post(
         "/approvals/999/decision",
         json=create_decision_payload(),
@@ -388,10 +421,12 @@ def test_decide_nonexistent_approval(client, monkeypatch):
 def test_decide_expired_approval(client, monkeypatch):
     """Verify expired standalone approval returns HTTP 410."""
 
+    existing_approval = create_approval_record()
+
     monkeypatch.setattr(
         approval.approval_service,
         "get_approval_request",
-        MagicMock(return_value=None),
+        MagicMock(return_value=existing_approval),
     )
 
     monkeypatch.setattr(
@@ -413,10 +448,12 @@ def test_decide_expired_approval(client, monkeypatch):
 def test_decide_already_processed_approval(client, monkeypatch):
     """Verify already processed approval returns HTTP 409."""
 
+    existing_approval = create_approval_record(status="approved")
+
     monkeypatch.setattr(
         approval.approval_service,
         "get_approval_request",
-        MagicMock(return_value=None),
+        MagicMock(return_value=existing_approval),
     )
 
     monkeypatch.setattr(
@@ -471,10 +508,7 @@ def test_decide_linked_approval_resumes_workflow(
 ):
     """Verify linked approval decisions resume the paused workflow."""
 
-    pending_approval = create_linked_approval_record()
-    decided_approval = create_linked_approval_record(
-        status=decision,
-    )
+    decided_approval = create_linked_approval_record(status=decision)
     execution = create_execution_record()
 
     assistant_response = (
@@ -513,7 +547,7 @@ def test_decide_linked_approval_resumes_workflow(
 
     get_approval_mock = MagicMock(
         side_effect=[
-            pending_approval,
+            create_linked_approval_record(),
             decided_approval,
             decided_approval,
         ]
@@ -525,9 +559,7 @@ def test_decide_linked_approval_resumes_workflow(
         get_approval_mock,
     )
 
-    decide_mock = MagicMock(
-        return_value=decided_approval,
-    )
+    decide_mock = MagicMock(return_value=decided_approval)
 
     monkeypatch.setattr(
         approval.approval_service,
@@ -574,7 +606,6 @@ def test_decide_linked_approval_resumes_workflow(
     decide_mock.assert_called_once()
     graph.aget_state.assert_awaited()
     assert graph.aget_state.await_count == 2
-
     graph.ainvoke.assert_awaited_once()
 
     resume_command = graph.ainvoke.await_args.args[0]
@@ -587,11 +618,9 @@ def test_decide_linked_approval_resumes_workflow(
     update_mock.assert_called_once()
 
     update_data = update_mock.call_args.args[2]
-
     assert update_data.status == final_status
 
     save_message_mock.assert_called_once()
-
     assert (
         save_message_mock.call_args.kwargs["content"]
         == assistant_response
@@ -644,7 +673,6 @@ def test_linked_approval_rejects_invalid_checkpoint(
     )
 
     assert response.status_code == 409
-
     decide_mock.assert_not_called()
     graph.ainvoke.assert_not_awaited()
 
@@ -655,10 +683,7 @@ def test_linked_approval_returns_503_when_resume_fails(
 ):
     """Verify a saved decision can be retried after resume failure."""
 
-    pending_approval = create_linked_approval_record()
-    decided_approval = create_linked_approval_record(
-        status="approved",
-    )
+    decided_approval = create_linked_approval_record(status="approved")
 
     graph = SimpleNamespace(
         aget_state=AsyncMock(
@@ -684,7 +709,8 @@ def test_linked_approval_returns_503_when_resume_fails(
         "get_approval_request",
         MagicMock(
             side_effect=[
-                pending_approval,
+                create_linked_approval_record(),
+                decided_approval,
                 decided_approval,
             ]
         ),
@@ -720,10 +746,7 @@ def test_retry_completed_linked_approval(
 ):
     """Verify retry recovers a completed checkpoint without reinvoking."""
 
-    approved = create_linked_approval_record(
-        status="approved",
-    )
-
+    approved = create_linked_approval_record(status="approved")
     execution = create_execution_record()
 
     completed_snapshot = SimpleNamespace(
@@ -733,9 +756,7 @@ def test_retry_completed_linked_approval(
             "approval_id": 25,
             "approval_status": "approved",
             "status": "completed",
-            "test_execution_result": {
-                "status": "passed",
-            },
+            "test_execution_result": {"status": "passed"},
             "result": "Tests completed.",
             "error": None,
         },
@@ -801,7 +822,6 @@ def test_retry_completed_linked_approval(
 
     graph.aget_state.assert_awaited_once()
     graph.ainvoke.assert_not_awaited()
-
     update_mock.assert_called_once()
     save_mock.assert_not_called()
 
@@ -812,9 +832,7 @@ def test_retry_standalone_approval_returns_conflict(
 ):
     """Verify standalone approvals cannot resume an agent workflow."""
 
-    standalone_approval = create_approval_record(
-        status="approved",
-    )
+    standalone_approval = create_approval_record(status="approved")
 
     monkeypatch.setattr(
         approval.approval_service,
@@ -868,3 +886,267 @@ def test_retry_nonexistent_approval_returns_not_found(
 
     assert response.status_code == 404
     assert response.json()["detail"] == "Approval request not found."
+
+
+# ---------------------------------------------------------------------
+# Authentication and RBAC tests
+# ---------------------------------------------------------------------
+
+
+def test_approval_api_requires_authentication(client):
+    """Verify approval endpoints reject unauthenticated users."""
+
+    app.dependency_overrides.pop(get_current_user, None)
+
+    response = client.get("/approvals/")
+
+    assert response.status_code in (401, 403)
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "payload"),
+    [
+        ("post", "/approvals/", create_approval_payload()),
+        (
+            "post",
+            "/approvals/1/decision",
+            create_decision_payload(),
+        ),
+        ("post", "/approvals/1/resume", None),
+    ],
+)
+def test_user_without_approve_permission_cannot_modify_approvals(
+    client,
+    method,
+    path,
+    payload,
+):
+    """Verify ordinary users cannot create, decide, or resume approvals."""
+
+    authenticate_as(create_normal_user())
+
+    if payload is None:
+        response = getattr(client, method)(path)
+    else:
+        response = getattr(client, method)(path, json=payload)
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == (
+        "You do not have permission to perform this action."
+    )
+
+
+def test_user_cannot_view_another_users_standalone_approval(
+    client,
+    monkeypatch,
+):
+    """Verify users cannot view another user's standalone approval."""
+
+    authenticate_as(create_normal_user())
+
+    other_user_approval = create_approval_record(
+        requested_by="another_user",
+    )
+
+    monkeypatch.setattr(
+        approval.approval_service,
+        "get_approval_request",
+        MagicMock(return_value=other_user_approval),
+    )
+
+    response = client.get("/approvals/1")
+
+    assert response.status_code == 403
+
+
+def test_user_can_view_own_standalone_approval(
+    client,
+    monkeypatch,
+):
+    """Verify users can view their own standalone approval."""
+
+    authenticate_as(create_normal_user())
+
+    own_approval = create_approval_record(
+        requested_by="normal_user",
+    )
+
+    monkeypatch.setattr(
+        approval.approval_service,
+        "get_approval_request",
+        MagicMock(return_value=own_approval),
+    )
+
+    response = client.get("/approvals/1")
+
+    assert response.status_code == 200
+    assert response.json()["requested_by"] == "normal_user"
+
+
+def test_user_cannot_view_another_users_linked_approval(
+    client,
+    db,
+    monkeypatch,
+):
+    """Verify linked approval ownership is checked through conversation."""
+
+    authenticate_as(create_normal_user())
+
+    linked_approval = create_linked_approval_record()
+
+    monkeypatch.setattr(
+        approval.approval_service,
+        "get_approval_request",
+        MagicMock(return_value=linked_approval),
+    )
+
+    mock_linked_approval_owner(db, owner_id=1)
+
+    response = client.get("/approvals/25")
+
+    assert response.status_code == 403
+
+
+def test_user_can_view_own_linked_approval(
+    client,
+    db,
+    monkeypatch,
+):
+    """Verify a user can view an approval linked to their conversation."""
+
+    authenticate_as(create_normal_user())
+
+    linked_approval = create_linked_approval_record()
+
+    monkeypatch.setattr(
+        approval.approval_service,
+        "get_approval_request",
+        MagicMock(return_value=linked_approval),
+    )
+
+    mock_linked_approval_owner(db, owner_id=2)
+
+    response = client.get("/approvals/25")
+
+    assert response.status_code == 200
+    assert response.json()["id"] == 25
+
+
+def test_user_cannot_list_another_users_approvals(
+    client,
+    db,
+    monkeypatch,
+):
+    """Verify normal users only receive their own approvals."""
+
+    authenticate_as(create_normal_user())
+
+    own_approval = create_approval_record(
+        approval_id=1,
+        requested_by="normal_user",
+    )
+
+    other_approval = create_approval_record(
+        approval_id=2,
+        requested_by="another_user",
+    )
+
+    linked_approval = create_linked_approval_record(
+        approval_id=25,
+    )
+
+    monkeypatch.setattr(
+        approval.approval_service,
+        "get_all_approval_requests",
+        MagicMock(
+            return_value=[
+                own_approval,
+                other_approval,
+                linked_approval,
+            ]
+        ),
+    )
+
+    db.query.return_value.join.return_value.filter.return_value.scalar.return_value = "2"
+
+    response = client.get("/approvals/")
+
+    assert response.status_code == 200
+
+    returned_ids = [item["id"] for item in response.json()]
+
+    assert returned_ids == [1, 25]
+
+
+def test_create_approval_uses_authenticated_username(
+    client,
+    monkeypatch,
+):
+    """Verify client cannot spoof the requested_by identity."""
+
+    create_mock = MagicMock(
+        return_value=create_approval_record(
+            requested_by="admin",
+        )
+    )
+
+    monkeypatch.setattr(
+        approval.approval_service,
+        "create_approval_request",
+        create_mock,
+    )
+
+    payload = create_approval_payload()
+    payload["requested_by"] = "fake_admin"
+
+    response = client.post(
+        "/approvals/",
+        json=payload,
+    )
+
+    assert response.status_code == 201
+
+    actual_request = create_mock.call_args.args[1]
+
+    assert actual_request.requested_by == "admin"
+    assert actual_request.requested_by != "fake_admin"
+
+
+@pytest.mark.parametrize("decision", ["approved", "rejected"])
+def test_decision_uses_authenticated_username(
+    client,
+    monkeypatch,
+    decision,
+):
+    """Verify client cannot spoof the decided_by identity."""
+
+    expected_approval = create_approval_record(status=decision)
+
+    monkeypatch.setattr(
+        approval.approval_service,
+        "get_approval_request",
+        MagicMock(return_value=create_approval_record()),
+    )
+
+    decide_mock = MagicMock(return_value=expected_approval)
+
+    monkeypatch.setattr(
+        approval.approval_service,
+        "decide_approval_request",
+        decide_mock,
+    )
+
+    payload = create_decision_payload(decision)
+    payload["decided_by"] = "fake_admin"
+
+    response = client.post(
+        "/approvals/1/decision",
+        json=payload,
+    )
+
+    assert response.status_code == 200
+
+    actual_decision = decide_mock.call_args.args[2]
+
+    assert actual_decision.decided_by == "admin"
+    assert actual_decision.decided_by != "fake_admin"
