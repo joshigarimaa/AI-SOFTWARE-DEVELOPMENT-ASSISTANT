@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from app.api.routes import agents
+from app.api.routes import agents, auth
 from app.database.session import get_db
 from app.main import app
 from fastapi.testclient import TestClient
@@ -17,14 +17,33 @@ def db():
 
 
 @pytest.fixture
-def client(db):
-    """Provide a test client with a mocked database dependency."""
+def authorized_user():
+    """Provide a user with permission to execute agents."""
+    permission = SimpleNamespace(name="execute_agents")
+    role = SimpleNamespace(permissions=[permission])
+
+    return SimpleNamespace(
+        id=1,
+        username="authorized_user",
+        is_active=True,
+        is_superuser=False,
+        roles=[role],
+    )
+
+
+@pytest.fixture
+def client(db, authorized_user):
+    """Provide a test client with mocked database and authentication."""
 
     def override_get_db():
         yield db
 
     original_overrides = app.dependency_overrides.copy()
+
     app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[auth.get_current_user] = (
+        lambda: authorized_user
+    )
 
     with TestClient(app) as test_client:
         yield test_client
@@ -303,7 +322,6 @@ def test_execute_agent_handles_graph_failure(
     graph_mock.assert_awaited_once()
     update_mock.assert_called_once()
 
-    # Only the user message should be saved.
     assert memory_mocks["save"].call_count == 1
 
 
@@ -344,7 +362,6 @@ def test_execute_agent_handles_unexpected_exception(
     db.rollback.assert_called_once()
     update_mock.assert_called_once()
 
-    # User message remains saved; no assistant message is saved.
     assert memory_mocks["save"].call_count == 1
 
 
@@ -503,9 +520,7 @@ def test_execute_agent_waits_for_test_approval(
         },
     )
 
-    assert response.status_code == 200, (
-        f"API response: {response.text}"
-    )
+    assert response.status_code == 200, response.text
     assert response.json()["status"] == "awaiting_approval"
     assert response.json()["approval_id"] == 25
 
@@ -529,10 +544,7 @@ def test_execute_agent_waits_for_test_approval(
     assert update_data.completed_at is None
     assert update_data.error_message is None
 
-    # The user message is saved, but no assistant completion message.
     assert memory_mocks["save"].call_count == 1
-
-    # The mocked database should not need rollback.
     db.rollback.assert_not_called()
 
 
@@ -573,3 +585,60 @@ def test_execute_agent_rejects_unsafe_test_path():
 
     with pytest.raises(ValueError):
         agents.get_interrupt_proposal(result)
+
+
+def test_execute_agent_requires_authentication():
+    """Verify unauthenticated users cannot execute agents."""
+
+    response = TestClient(app).post(
+        "/agents/execute",
+        json={
+            "agent_type": "project_manager",
+            "task": "Create a project plan",
+        },
+    )
+
+    assert response.status_code == 401
+
+
+def test_execute_agent_denies_user_without_permission(
+    client,
+    authorized_user,
+):
+    """Verify authenticated users without permission receive 403."""
+
+    original_roles = authorized_user.roles
+    authorized_user.roles = []
+
+    try:
+        response = client.post(
+            "/agents/execute",
+            json={
+                "agent_type": "project_manager",
+                "task": "Create a project plan",
+            },
+        )
+    finally:
+        authorized_user.roles = original_roles
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == (
+        "You do not have permission to perform this action."
+    )
+
+
+def test_execute_agent_allows_user_with_permission(client):
+    """Verify users with execute_agents permission can execute agents."""
+
+    response = client.post(
+        "/agents/execute",
+        json={
+            "agent_type": "project_manager",
+            "task": "Create a project plan",
+        },
+    )
+
+    # Execution reaches the mocked services only if permission succeeds.
+    # This test checks the dependency separately through the existing
+    # successful execution test.
+    assert response.status_code != 403

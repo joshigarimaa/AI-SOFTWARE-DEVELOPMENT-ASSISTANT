@@ -1,6 +1,7 @@
 
 from datetime import UTC, datetime, timedelta
 
+from app.core.permissions import require_permission
 from app.database.session import get_db
 from app.graph.workflow import agent_graph
 from app.mcp.test_execution import _validate_test_path
@@ -63,6 +64,7 @@ def get_interrupt_proposal(result: dict) -> dict | None:
 async def execute_agent(
     request: AgentExecutionRequest,
     http_request: Request,
+    current_user=Depends(require_permission("execute_agents")),
     db: Session = Depends(get_db),
 ):
     """Execute an AI agent with persistent conversation memory."""
