@@ -10,6 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.api.routes.agent_execution import router as agent_execution_router
 from app.api.routes.agents import router as agents_router
 from app.api.routes.approval import router as approval_router
+from app.api.routes.auth import router as auth_router
 from app.api.routes.code_file import router as code_file_router
 from app.api.routes.conversation import router as conversation_router
 from app.api.routes.document import router as document_router
@@ -73,6 +74,7 @@ app.include_router(issue_router)
 app.include_router(conversation_router)
 app.include_router(message_router)
 app.include_router(rag_router)
+app.include_router(auth_router)
 
 
 @app.get("/")

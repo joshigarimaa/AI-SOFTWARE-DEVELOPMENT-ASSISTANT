@@ -26,3 +26,5 @@ radon
 bandit
 langgraph-checkpoint-postgres
 psycopg[binary,pool]
+PyJWT
+pwdlib[argon2]
