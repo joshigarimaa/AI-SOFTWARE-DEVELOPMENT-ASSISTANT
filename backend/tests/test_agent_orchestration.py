@@ -3,6 +3,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 from app.graph import workflow
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.types import Command
 
 
 @pytest.fixture
@@ -204,3 +206,195 @@ async def test_testing_agent_requires_file_path():
     assert result["status"] == "failed"
     assert result["result"] is None
     assert "file_path is required" in result["error"]
+
+
+@pytest.mark.anyio
+async def test_testing_agent_pauses_for_approval_before_running_tests(
+    monkeypatch,
+):
+    """Verify test execution pauses until human approval."""
+
+    agent_mock = AsyncMock(return_value="Test analysis completed")
+
+    def fake_run_pytest(test_path):
+        return {
+            "status": "passed",
+            "test_path": test_path,
+            "summary": "Tests passed",
+        }
+
+    monkeypatch.setattr(workflow, "analyze_tests", agent_mock)
+    monkeypatch.setattr(workflow, "run_pytest", fake_run_pytest)
+
+    graph = workflow.build_agent_graph(
+        checkpointer=InMemorySaver()
+    )
+
+    config = {
+        "configurable": {
+            "thread_id": "hitl-pause-test",
+        }
+    }
+
+    result = await graph.ainvoke(
+        {
+            "task": "Analyze and run tests",
+            "agent_type": "testing",
+            "file_path": "tests/test_agent_orchestration.py",
+            "run_tests": True,
+            "test_path": ".",
+        },
+        config=config,
+    )
+
+    assert result.get("__interrupt__")
+    assert result["status"] == "completed"
+
+    interrupt_data = result["__interrupt__"][0].value
+
+    assert interrupt_data["action_type"] == "run_tests"
+    assert interrupt_data["test_path"] == "."
+
+    agent_mock.assert_awaited_once()
+
+
+@pytest.mark.anyio
+async def test_approved_test_execution_resumes_graph(monkeypatch):
+    """Verify approved test execution resumes and completes."""
+
+    agent_mock = AsyncMock(return_value="Test analysis completed")
+
+    def fake_run_pytest(test_path):
+        return {
+            "status": "passed",
+            "test_path": test_path,
+            "summary": "All tests passed",
+        }
+
+    monkeypatch.setattr(workflow, "analyze_tests", agent_mock)
+    monkeypatch.setattr(workflow, "run_pytest", fake_run_pytest)
+
+    graph = workflow.build_agent_graph(
+        checkpointer=InMemorySaver()
+    )
+
+    config = {
+        "configurable": {
+            "thread_id": "hitl-approved-test",
+        }
+    }
+
+    initial_result = await graph.ainvoke(
+        {
+            "task": "Analyze and run tests",
+            "agent_type": "testing",
+            "file_path": "tests/test_agent_orchestration.py",
+            "run_tests": True,
+            "test_path": ".",
+        },
+        config=config,
+    )
+
+    assert initial_result.get("__interrupt__")
+
+    result = await graph.ainvoke(
+        Command(
+            resume={
+                "approval_id": 101,
+                "status": "approved",
+            }
+        ),
+        config=config,
+    )
+
+    assert result["status"] == "completed"
+    assert result["approval_id"] == 101
+    assert result["approval_status"] == "approved"
+    assert result["test_execution_result"]["status"] == "passed"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("decision", ["rejected", "expired"])
+async def test_rejected_or_expired_approval_never_runs_tests(
+    monkeypatch,
+    decision,
+):
+    """Verify rejected or expired approvals cannot execute tests."""
+
+    agent_mock = AsyncMock(return_value="Test analysis completed")
+
+    def fake_run_pytest(test_path):
+        pytest.fail("Tests must not execute without approval")
+
+    monkeypatch.setattr(workflow, "analyze_tests", agent_mock)
+    monkeypatch.setattr(workflow, "run_pytest", fake_run_pytest)
+
+    graph = workflow.build_agent_graph(
+        checkpointer=InMemorySaver()
+    )
+
+    config = {
+        "configurable": {
+            "thread_id": f"hitl-{decision}-test",
+        }
+    }
+
+    initial_result = await graph.ainvoke(
+        {
+            "task": "Analyze and run tests",
+            "agent_type": "testing",
+            "file_path": "tests/test_agent_orchestration.py",
+            "run_tests": True,
+            "test_path": ".",
+        },
+        config=config,
+    )
+
+    assert initial_result.get("__interrupt__")
+
+    result = await graph.ainvoke(
+        Command(
+            resume={
+                "approval_id": 102,
+                "status": decision,
+            }
+        ),
+        config=config,
+    )
+
+    assert result["status"] == "rejected"
+    assert result["approval_status"] == decision
+    assert result["test_execution_result"] is None
+
+
+@pytest.mark.anyio
+async def test_testing_agent_does_not_request_approval_when_tests_disabled(
+    monkeypatch,
+):
+    """Verify normal test analysis does not request approval."""
+
+    agent_mock = AsyncMock(return_value="Test analysis completed")
+    monkeypatch.setattr(workflow, "analyze_tests", agent_mock)
+
+    graph = workflow.build_agent_graph(
+        checkpointer=InMemorySaver()
+    )
+
+    result = await graph.ainvoke(
+        {
+            "task": "Analyze tests only",
+            "agent_type": "testing",
+            "file_path": "tests/test_agent_orchestration.py",
+            "run_tests": False,
+            "test_path": ".",
+        },
+        config={
+            "configurable": {
+                "thread_id": "hitl-no-approval-test",
+            }
+        },
+    )
+
+    assert result["status"] == "completed"
+    assert "__interrupt__" not in result
+    agent_mock.assert_awaited_once()

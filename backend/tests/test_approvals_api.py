@@ -1,7 +1,7 @@
 
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from app.api.routes import approval
@@ -38,7 +38,7 @@ def create_approval_record(
     status="pending",
     execution_id=None,
 ):
-    """Create a mock approval record matching the response schema."""
+    """Create a mock standalone approval record."""
 
     now = datetime.now(UTC)
 
@@ -51,7 +51,9 @@ def create_approval_record(
         description="Request permission to execute pytest.",
         action_payload={"command": "pytest -v"},
         status=status,
-        decided_by="admin" if status in ("approved", "rejected") else None,
+        decided_by=(
+            "admin" if status in ("approved", "rejected") else None
+        ),
         decision_comment=(
             "Reviewed and decided."
             if status in ("approved", "rejected")
@@ -59,15 +61,90 @@ def create_approval_record(
         ),
         expires_at=None,
         decided_at=(
-            now if status in ("approved", "rejected") else None
+            now if status in ("approved", "rejected", "expired") else None
         ),
         created_at=now,
         updated_at=now,
     )
 
 
+def create_linked_approval_record(
+    approval_id=25,
+    status="pending",
+    execution_id=1,
+):
+    """Create an approval linked to an agent execution."""
+
+    now = datetime.now(UTC)
+
+    return SimpleNamespace(
+        id=approval_id,
+        execution_id=execution_id,
+        requested_by="agent_workflow",
+        action_type="run_tests",
+        title="Approve test execution",
+        description="Permission to execute backend tests.",
+        action_payload={"test_path": "."},
+        status=status,
+        decided_by=(
+            "admin" if status in ("approved", "rejected") else None
+        ),
+        decision_comment=(
+            "Reviewed and decided."
+            if status in ("approved", "rejected")
+            else None
+        ),
+        expires_at=None,
+        decided_at=(
+            now if status in ("approved", "rejected", "expired") else None
+        ),
+        created_at=now,
+        updated_at=now,
+    )
+
+
+def create_execution_record():
+    """Create a mock agent execution."""
+
+    now = datetime.now(UTC)
+
+    return SimpleNamespace(
+        id=1,
+        conversation_id=10,
+        agent_name="testing",
+        task="Run backend tests",
+        status="awaiting_approval",
+        output_data=None,
+        error_message=None,
+        started_at=now,
+        completed_at=None,
+        created_at=now,
+    )
+
+
+def create_pending_graph_snapshot():
+    """Create a graph checkpoint waiting for test approval."""
+
+    return SimpleNamespace(
+        next=("request_test_approval",),
+        interrupts=[
+            SimpleNamespace(
+                value={
+                    "action_type": "run_tests",
+                    "test_path": ".",
+                }
+            )
+        ],
+        values={
+            "agent_type": "testing",
+            "run_tests": True,
+            "test_path": ".",
+        },
+    )
+
+
 def create_approval_payload():
-    """Create a valid approval request payload."""
+    """Create a valid standalone approval request payload."""
 
     return {
         "execution_id": None,
@@ -88,6 +165,11 @@ def create_decision_payload(decision="approved"):
         "decided_by": "admin",
         "decision_comment": "Reviewed and decided.",
     }
+
+
+# ---------------------------------------------------------------------
+# Standalone approval API tests
+# ---------------------------------------------------------------------
 
 
 def test_create_approval_success(client, monkeypatch):
@@ -175,15 +257,14 @@ def test_get_all_approvals(client, monkeypatch):
     assert len(response.json()) == 2
     assert response.json()[0]["id"] == 1
 
-    get_all_mock.assert_called_once_with(
-        db=client.app.dependency_overrides[get_db]().__next__(),
-        status=None,
-        execution_id=None,
-    ) if False else get_all_mock.assert_called_once()
+    get_all_mock.assert_called_once()
+
+    assert get_all_mock.call_args.kwargs["status"] is None
+    assert get_all_mock.call_args.kwargs["execution_id"] is None
 
 
 def test_get_approvals_with_filters(client, monkeypatch):
-    """Verify filtering approval requests by status and execution."""
+    """Verify filtering approvals by status and execution."""
 
     expected_approvals = [
         create_approval_record(
@@ -206,13 +287,6 @@ def test_get_approvals_with_filters(client, monkeypatch):
 
     assert response.status_code == 200
     assert len(response.json()) == 1
-
-    get_all_mock.assert_called_once_with(
-        db=client.app.dependency_overrides[get_db]().__next__(),
-        status="pending",
-        execution_id=10,
-    ) if False else None
-
     assert get_all_mock.call_args.kwargs["status"] == "pending"
     assert get_all_mock.call_args.kwargs["execution_id"] == 10
 
@@ -256,9 +330,15 @@ def test_get_nonexistent_approval(client, monkeypatch):
 
 @pytest.mark.parametrize("decision", ["approved", "rejected"])
 def test_decide_approval_success(client, monkeypatch, decision):
-    """Verify successful approval and rejection decisions."""
+    """Verify standalone approval and rejection decisions."""
 
     expected_approval = create_approval_record(status=decision)
+
+    monkeypatch.setattr(
+        approval.approval_service,
+        "get_approval_request",
+        MagicMock(return_value=create_approval_record()),
+    )
 
     decide_mock = MagicMock(return_value=expected_approval)
 
@@ -285,6 +365,12 @@ def test_decide_nonexistent_approval(client, monkeypatch):
 
     monkeypatch.setattr(
         approval.approval_service,
+        "get_approval_request",
+        MagicMock(return_value=None),
+    )
+
+    monkeypatch.setattr(
+        approval.approval_service,
         "decide_approval_request",
         MagicMock(
             side_effect=ValueError("Approval request not found.")
@@ -300,7 +386,13 @@ def test_decide_nonexistent_approval(client, monkeypatch):
 
 
 def test_decide_expired_approval(client, monkeypatch):
-    """Verify expired approval returns HTTP 410."""
+    """Verify expired standalone approval returns HTTP 410."""
+
+    monkeypatch.setattr(
+        approval.approval_service,
+        "get_approval_request",
+        MagicMock(return_value=None),
+    )
 
     monkeypatch.setattr(
         approval.approval_service,
@@ -320,6 +412,12 @@ def test_decide_expired_approval(client, monkeypatch):
 
 def test_decide_already_processed_approval(client, monkeypatch):
     """Verify already processed approval returns HTTP 409."""
+
+    monkeypatch.setattr(
+        approval.approval_service,
+        "get_approval_request",
+        MagicMock(return_value=None),
+    )
 
     monkeypatch.setattr(
         approval.approval_service,
@@ -351,3 +449,422 @@ def test_decide_approval_rejects_invalid_payload(client):
     )
 
     assert response.status_code == 422
+
+
+# ---------------------------------------------------------------------
+# Linked approval and LangGraph integration API tests
+# ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("decision", "final_status"),
+    [
+        ("approved", "completed"),
+        ("rejected", "rejected"),
+    ],
+)
+def test_decide_linked_approval_resumes_workflow(
+    client,
+    monkeypatch,
+    decision,
+    final_status,
+):
+    """Verify linked approval decisions resume the paused workflow."""
+
+    pending_approval = create_linked_approval_record()
+    decided_approval = create_linked_approval_record(
+        status=decision,
+    )
+    execution = create_execution_record()
+
+    assistant_response = (
+        "Tests completed."
+        if decision == "approved"
+        else "Test execution rejected."
+    )
+
+    graph = SimpleNamespace(
+        aget_state=AsyncMock(
+            side_effect=[
+                create_pending_graph_snapshot(),
+                create_pending_graph_snapshot(),
+            ]
+        ),
+        ainvoke=AsyncMock(
+            return_value={
+                "status": final_status,
+                "result": assistant_response,
+                "error": None,
+                "test_execution_result": (
+                    {"status": "passed"}
+                    if decision == "approved"
+                    else None
+                ),
+            }
+        ),
+    )
+
+    monkeypatch.setattr(
+        app.state,
+        "agent_graph",
+        graph,
+        raising=False,
+    )
+
+    get_approval_mock = MagicMock(
+        side_effect=[
+            pending_approval,
+            decided_approval,
+            decided_approval,
+        ]
+    )
+
+    monkeypatch.setattr(
+        approval.approval_service,
+        "get_approval_request",
+        get_approval_mock,
+    )
+
+    decide_mock = MagicMock(
+        return_value=decided_approval,
+    )
+
+    monkeypatch.setattr(
+        approval.approval_service,
+        "decide_approval_request",
+        decide_mock,
+    )
+
+    monkeypatch.setattr(
+        approval.agent_execution_service,
+        "get_agent_execution",
+        MagicMock(return_value=execution),
+    )
+
+    update_mock = MagicMock(return_value=execution)
+
+    monkeypatch.setattr(
+        approval.agent_execution_service,
+        "update_agent_execution",
+        update_mock,
+    )
+
+    monkeypatch.setattr(
+        approval.conversation_memory_service,
+        "get_conversation_history",
+        MagicMock(return_value=[]),
+    )
+
+    save_message_mock = MagicMock()
+
+    monkeypatch.setattr(
+        approval.conversation_memory_service,
+        "save_conversation_message",
+        save_message_mock,
+    )
+
+    response = client.post(
+        "/approvals/25/decision",
+        json=create_decision_payload(decision),
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == decision
+
+    decide_mock.assert_called_once()
+    graph.aget_state.assert_awaited()
+    assert graph.aget_state.await_count == 2
+
+    graph.ainvoke.assert_awaited_once()
+
+    resume_command = graph.ainvoke.await_args.args[0]
+
+    assert resume_command.resume == {
+        "approval_id": 25,
+        "status": decision,
+    }
+
+    update_mock.assert_called_once()
+
+    update_data = update_mock.call_args.args[2]
+
+    assert update_data.status == final_status
+
+    save_message_mock.assert_called_once()
+
+    assert (
+        save_message_mock.call_args.kwargs["content"]
+        == assistant_response
+    )
+
+
+def test_linked_approval_rejects_invalid_checkpoint(
+    client,
+    monkeypatch,
+):
+    """Verify an unrelated checkpoint cannot be approved."""
+
+    pending_approval = create_linked_approval_record()
+
+    graph = SimpleNamespace(
+        aget_state=AsyncMock(
+            return_value=SimpleNamespace(
+                next=(),
+                interrupts=[],
+                values={},
+            )
+        ),
+        ainvoke=AsyncMock(),
+    )
+
+    monkeypatch.setattr(
+        app.state,
+        "agent_graph",
+        graph,
+        raising=False,
+    )
+
+    monkeypatch.setattr(
+        approval.approval_service,
+        "get_approval_request",
+        MagicMock(return_value=pending_approval),
+    )
+
+    decide_mock = MagicMock()
+
+    monkeypatch.setattr(
+        approval.approval_service,
+        "decide_approval_request",
+        decide_mock,
+    )
+
+    response = client.post(
+        "/approvals/25/decision",
+        json=create_decision_payload("approved"),
+    )
+
+    assert response.status_code == 409
+
+    decide_mock.assert_not_called()
+    graph.ainvoke.assert_not_awaited()
+
+
+def test_linked_approval_returns_503_when_resume_fails(
+    client,
+    monkeypatch,
+):
+    """Verify a saved decision can be retried after resume failure."""
+
+    pending_approval = create_linked_approval_record()
+    decided_approval = create_linked_approval_record(
+        status="approved",
+    )
+
+    graph = SimpleNamespace(
+        aget_state=AsyncMock(
+            side_effect=[
+                create_pending_graph_snapshot(),
+                create_pending_graph_snapshot(),
+            ]
+        ),
+        ainvoke=AsyncMock(
+            side_effect=RuntimeError("Temporary graph failure.")
+        ),
+    )
+
+    monkeypatch.setattr(
+        app.state,
+        "agent_graph",
+        graph,
+        raising=False,
+    )
+
+    monkeypatch.setattr(
+        approval.approval_service,
+        "get_approval_request",
+        MagicMock(
+            side_effect=[
+                pending_approval,
+                decided_approval,
+            ]
+        ),
+    )
+
+    monkeypatch.setattr(
+        approval.approval_service,
+        "decide_approval_request",
+        MagicMock(return_value=decided_approval),
+    )
+
+    monkeypatch.setattr(
+        approval.agent_execution_service,
+        "get_agent_execution",
+        MagicMock(return_value=create_execution_record()),
+    )
+
+    response = client.post(
+        "/approvals/25/decision",
+        json=create_decision_payload("approved"),
+    )
+
+    assert response.status_code == 503
+    assert response.json()["detail"]["approval_id"] == 25
+    assert "Retry" in response.json()["detail"]["message"]
+
+    graph.ainvoke.assert_awaited_once()
+
+
+def test_retry_completed_linked_approval(
+    client,
+    monkeypatch,
+):
+    """Verify retry recovers a completed checkpoint without reinvoking."""
+
+    approved = create_linked_approval_record(
+        status="approved",
+    )
+
+    execution = create_execution_record()
+
+    completed_snapshot = SimpleNamespace(
+        next=(),
+        interrupts=[],
+        values={
+            "approval_id": 25,
+            "approval_status": "approved",
+            "status": "completed",
+            "test_execution_result": {
+                "status": "passed",
+            },
+            "result": "Tests completed.",
+            "error": None,
+        },
+    )
+
+    graph = SimpleNamespace(
+        aget_state=AsyncMock(return_value=completed_snapshot),
+        ainvoke=AsyncMock(),
+    )
+
+    monkeypatch.setattr(
+        app.state,
+        "agent_graph",
+        graph,
+        raising=False,
+    )
+
+    monkeypatch.setattr(
+        approval.approval_service,
+        "get_approval_request",
+        MagicMock(return_value=approved),
+    )
+
+    monkeypatch.setattr(
+        approval.agent_execution_service,
+        "get_agent_execution",
+        MagicMock(return_value=execution),
+    )
+
+    update_mock = MagicMock(return_value=execution)
+
+    monkeypatch.setattr(
+        approval.agent_execution_service,
+        "update_agent_execution",
+        update_mock,
+    )
+
+    monkeypatch.setattr(
+        approval.conversation_memory_service,
+        "get_conversation_history",
+        MagicMock(
+            return_value=[
+                {
+                    "role": "assistant",
+                    "content": "Tests completed.",
+                }
+            ]
+        ),
+    )
+
+    save_mock = MagicMock()
+
+    monkeypatch.setattr(
+        approval.conversation_memory_service,
+        "save_conversation_message",
+        save_mock,
+    )
+
+    response = client.post("/approvals/25/resume")
+
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "approved"
+
+    graph.aget_state.assert_awaited_once()
+    graph.ainvoke.assert_not_awaited()
+
+    update_mock.assert_called_once()
+    save_mock.assert_not_called()
+
+
+def test_retry_standalone_approval_returns_conflict(
+    client,
+    monkeypatch,
+):
+    """Verify standalone approvals cannot resume an agent workflow."""
+
+    standalone_approval = create_approval_record(
+        status="approved",
+    )
+
+    monkeypatch.setattr(
+        approval.approval_service,
+        "get_approval_request",
+        MagicMock(return_value=standalone_approval),
+    )
+
+    response = client.post("/approvals/1/resume")
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == (
+        "Standalone approvals have no agent workflow."
+    )
+
+
+def test_retry_pending_approval_returns_conflict(
+    client,
+    monkeypatch,
+):
+    """Verify a pending approval cannot be resumed."""
+
+    pending_approval = create_linked_approval_record()
+
+    monkeypatch.setattr(
+        approval.approval_service,
+        "get_approval_request",
+        MagicMock(return_value=pending_approval),
+    )
+
+    response = client.post("/approvals/25/resume")
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == (
+        "Approval must be decided before resumption."
+    )
+
+
+def test_retry_nonexistent_approval_returns_not_found(
+    client,
+    monkeypatch,
+):
+    """Verify retrying a nonexistent approval returns HTTP 404."""
+
+    monkeypatch.setattr(
+        approval.approval_service,
+        "get_approval_request",
+        MagicMock(return_value=None),
+    )
+
+    response = client.post("/approvals/999/resume")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Approval request not found."

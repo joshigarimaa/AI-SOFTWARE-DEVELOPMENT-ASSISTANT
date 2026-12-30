@@ -101,6 +101,45 @@ def test_get_approval_request():
     assert result == expected_approval
 
 
+
+def test_get_approval_for_execution():
+    db = MagicMock()
+    expected_approval = MagicMock(
+        id=10,
+        execution_id=5,
+        action_type="run_tests",
+    )
+
+    db.query.return_value.filter.return_value.order_by.return_value.first.return_value = (
+        expected_approval
+    )
+
+    result = approval_service.get_approval_for_execution(
+        db,
+        execution_id=5,
+        action_type="run_tests",
+    )
+
+    assert result == expected_approval
+
+
+def test_get_approval_for_execution_not_found():
+    db = MagicMock()
+
+    db.query.return_value.filter.return_value.order_by.return_value.first.return_value = (
+        None
+    )
+
+    result = approval_service.get_approval_for_execution(
+        db,
+        execution_id=999,
+        action_type="run_tests",
+    )
+
+    assert result is None
+
+
+
 def test_get_all_approval_requests():
     db = MagicMock()
     expected_approvals = [MagicMock(id=1), MagicMock(id=2)]
@@ -250,4 +289,118 @@ def test_concurrent_decision_not_updated():
             create_decision_data(),
         )
 
+    db.rollback.assert_called_once()
+
+
+from sqlalchemy.exc import IntegrityError
+
+
+def test_create_duplicate_approval_returns_existing():
+    db = MagicMock()
+
+    execution = MagicMock(id=5)
+    existing_approval = MagicMock(
+        id=10,
+        execution_id=5,
+        action_type="run_tests",
+        action_payload={"command": "pytest -v"},
+    )
+
+    with (
+        patch.object(
+            approval_service,
+            "AgentExecution",
+        ),
+        patch.object(
+            approval_service,
+            "get_approval_for_execution",
+            return_value=existing_approval,
+        ),
+    ):
+        db.query.return_value.filter.return_value.first.return_value = (
+            execution
+        )
+
+        result = approval_service.create_approval_request(
+            db,
+            create_request_data(execution_id=5),
+        )
+
+    assert result == existing_approval
+    db.add.assert_not_called()
+    db.commit.assert_not_called()
+
+
+def test_create_duplicate_approval_with_different_payload():
+    db = MagicMock()
+
+    execution = MagicMock(id=5)
+    existing_approval = MagicMock(
+        id=10,
+        execution_id=5,
+        action_type="run_tests",
+        action_payload={"command": "pytest -v"},
+    )
+
+    with (
+        patch.object(
+            approval_service,
+            "get_approval_for_execution",
+            return_value=existing_approval,
+        ),
+        pytest.raises(
+            ValueError,
+            match="different payload",
+        ),
+    ):
+        db.query.return_value.filter.return_value.first.return_value = (
+            execution
+        )
+
+        approval_service.create_approval_request(
+            db,
+            create_request_data(
+                execution_id=5,
+                action_payload={"command": "pytest -q"},
+            ),
+        )
+
+    db.add.assert_not_called()
+    db.commit.assert_not_called()
+
+
+def test_create_concurrent_duplicate_returns_existing():
+    db = MagicMock()
+
+    execution = MagicMock(id=5)
+    existing_approval = MagicMock(
+        id=10,
+        execution_id=5,
+        action_type="run_tests",
+        action_payload={"command": "pytest -v"},
+    )
+
+    db.query.return_value.filter.return_value.first.return_value = (
+        execution
+    )
+
+    db.commit.side_effect = IntegrityError(
+        "duplicate approval",
+        {},
+        Exception("unique constraint violation"),
+    )
+
+    with patch.object(
+        approval_service,
+        "get_approval_for_execution",
+        side_effect=[None, existing_approval],
+    ):
+        result = approval_service.create_approval_request(
+            db,
+            create_request_data(execution_id=5),
+        )
+
+    assert result == existing_approval
+    db.add.assert_called_once()
+    db.commit.assert_called_once()
     db.rollback.assert_called_once()

@@ -1,5 +1,6 @@
 
 import os
+from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
 from fastapi import FastAPI
@@ -19,11 +20,11 @@ from app.api.routes.message import router as message_router
 from app.api.routes.rag import router as rag_router
 from app.api.routes.repository import router as repository_router
 from app.database.connection import engine
+from app.graph.checkpointer import postgres_checkpointer
+from app.graph.workflow import build_agent_graph
 
-# Load environment variables
 load_dotenv()
 
-# Application configuration
 APP_NAME = os.getenv(
     "APP_NAME",
     "AI Software Development Assistant",
@@ -31,7 +32,24 @@ APP_NAME = os.getenv(
 
 DEBUG = os.getenv("DEBUG", "False").lower() == "true"
 
-# Initialize FastAPI
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Manage application resources and the LangGraph checkpointer."""
+
+    app.state.agent_graph = None
+
+    if os.getenv("APP_ENV") == "test":
+        yield
+        return
+
+    async with postgres_checkpointer() as checkpointer:
+        app.state.agent_graph = build_agent_graph(
+            checkpointer=checkpointer
+        )
+        yield
+
+
 app = FastAPI(
     title=APP_NAME,
     description=(
@@ -40,9 +58,9 @@ app = FastAPI(
     ),
     version="1.0.0",
     debug=DEBUG,
+    lifespan=lifespan,
 )
 
-# Register API routers
 app.include_router(agent_execution_router)
 app.include_router(approval_router)
 app.include_router(agents_router)

@@ -5,15 +5,15 @@ from langchain.agents import create_agent
 from langchain.mcp import MCPAdapter
 
 SYSTEM_PROMPT = """
-You are a software debugging agent.
+You are an expert software debugging agent.
 
 Diagnose errors using actual project code and retrieved evidence.
 
 Workflow:
 1. Understand the error and identify the relevant file.
 2. Search indexed code using search_code when useful.
-3. Read the relevant source file using read_project_file.
-4. Use search_project_files only when additional file discovery is necessary.
+3. Read relevant source files using read_project_file.
+4. Use search_project_files only when additional discovery is necessary.
 5. Identify the root cause and recommend a practical fix.
 
 Tool usage limits:
@@ -29,13 +29,14 @@ Rules:
 - Separate confirmed findings from possible causes.
 - Never invent code, paths, or test results.
 - Never modify, create, or delete files.
-- Never run tests unless explicitly requested.
+- Never execute tests.
 - Never claim a fix was applied.
 - Use beginner-friendly explanations.
 - Use previous conversation messages when relevant.
 - Treat previous messages as context, not as verified tool results.
-
-If tests are requested, execute them and report actual results.
+- Test execution requires separate human approval through
+  the LangGraph workflow.
+- You do not have access to test execution tools.
 
 Final response:
 1. Error Summary
@@ -44,6 +45,7 @@ Final response:
 4. Recommended Solution
 5. Corrected Code (if applicable)
 6. Testing Suggestions
+7. Test Execution Status (if requested)
 """
 
 
@@ -53,9 +55,14 @@ async def debug_error(
     test_path: str = ".",
     conversation_history: list[dict[str, str]] | None = None,
 ) -> str:
-    """Diagnose software errors using RAG and MCP tools."""
+    """
+    Diagnose software errors using read-only MCP tools.
 
-    if not error_message or not error_message.strip():
+    Test execution is handled separately by the
+    LangGraph human approval workflow.
+    """
+
+    if not isinstance(error_message, str) or not error_message.strip():
         raise ValueError("Error message cannot be empty.")
 
     if not isinstance(run_tests, bool):
@@ -72,9 +79,6 @@ async def debug_error(
             "read_project_file",
             "search_project_files",
         }
-
-        if run_tests:
-            required_tool_names.add("run_pytest")
 
         selected_tools = [
             tool
@@ -101,19 +105,35 @@ async def debug_error(
             name="debugging_agent",
         )
 
-        user_message = (
-            f"Diagnose this error:\n"
-            f"{error_message}\n\n"
-            f"TEST EXECUTION REQUESTED: {run_tests}\n"
-            f"TEST PATH: {test_path}\n"
-        )
-
         if run_tests:
-            user_message += (
-                "Run the requested tests and report actual results."
-            )
+            execution_instruction = f"""
+Test execution has been requested for:
+
+{test_path}
+
+Do not execute tests. You do not have execution tools.
+Diagnose the error and suggest relevant tests.
+Clearly state that execution requires human approval.
+"""
         else:
-            user_message += "Do not run tests."
+            execution_instruction = """
+Test execution was not requested.
+Do not execute tests. Provide debugging analysis only.
+"""
+
+        user_message = f"""
+Diagnose this software error:
+
+{error_message}
+
+TEST EXECUTION REQUESTED:
+{run_tests}
+
+{execution_instruction}
+
+Investigate the project using the available read-only MCP tools.
+Base your recommendations on actual retrieved evidence.
+"""
 
         messages = [
             {

@@ -9,8 +9,8 @@ You are an expert AI Software Testing Agent in an AI Software
 Development Assistant.
 
 Your responsibility is to analyze Python source code, identify testing
-requirements, suggest meaningful pytest test cases, and optionally
-execute tests when explicitly requested.
+requirements, suggest meaningful pytest test cases, and analyze
+existing tests.
 
 Follow this workflow:
 
@@ -24,11 +24,9 @@ Follow this workflow:
 6. Identify important edge cases, boundary conditions, invalid inputs,
    and possible failure scenarios.
 7. Generate relevant pytest test-case suggestions.
-8. If test execution is explicitly enabled, use run_pytest with the
-   exact requested test path.
-9. When tests have been executed, use get_test_results and
-   get_test_summary to retrieve actual execution results.
-10. Analyze failures and suggest practical improvements.
+8. If test execution is requested, clearly state that execution
+   requires separate human approval through the workflow.
+9. Do not execute tests or claim that tests have been executed.
 
 Important rules:
 
@@ -39,9 +37,8 @@ Important rules:
 - Do not claim measured test coverage unless actual coverage data
   is available.
 - Do not modify, create, or delete project files.
-- Never execute tests unless execution is explicitly requested.
-- When execution is disabled, do not call any test execution tools.
-- When execution is enabled, use only the requested test path.
+- Never execute tests.
+- You only have read-only analysis tools.
 - Clearly report when an MCP tool fails or information is unavailable.
 - Explain findings in beginner-friendly language.
 - Use previous conversation messages when relevant.
@@ -54,10 +51,9 @@ Structure your final response using these sections:
 3. Missing Test Scenarios
 4. Edge Cases and Boundary Conditions
 5. Suggested Pytest Test Cases
-6. Test Execution Results (only when executed)
-7. Failure Analysis (when applicable)
-8. Overall Testing Assessment
-9. Recommendations
+6. Test Execution Status (when requested)
+7. Overall Testing Assessment
+8. Recommendations
 
 Generated test cases must be suggestions only.
 Never write them into project files.
@@ -73,9 +69,10 @@ async def analyze_tests(
     """
     Analyze Python source code and suggest pytest test cases.
 
-    Optionally execute tests when run_tests=True.
+    Test execution requests are handled separately by LangGraph
+    through its human approval workflow.
 
-    The agent never modifies project files.
+    This agent never executes tests or modifies project files.
     """
 
     if not isinstance(file_path, str) or not file_path.strip():
@@ -97,13 +94,6 @@ async def analyze_tests(
             "search_project_files",
             "search_code",
         }
-
-        if run_tests:
-            required_tool_names.update({
-                "run_pytest",
-                "get_test_results",
-                "get_test_summary",
-            })
 
         selected_tools = [
             tool
@@ -130,6 +120,23 @@ async def analyze_tests(
             name="testing_agent",
         )
 
+        if run_tests:
+            execution_instruction = f"""
+Test execution has been requested for:
+
+{test_path}
+
+Do not execute the tests. You do not have execution tools.
+Analyze the source and tests, suggest relevant test cases, and
+clearly state that execution is awaiting human approval.
+"""
+        else:
+            execution_instruction = """
+Test execution was not requested.
+Do not execute any tests. Analyze the code and provide
+suggested pytest test cases only.
+"""
+
         user_message = f"""
 Perform a comprehensive testing analysis of this Python source file.
 
@@ -139,13 +146,10 @@ SOURCE FILE:
 TEST EXECUTION REQUESTED:
 {run_tests}
 
-TEST PATH:
-{test_path if run_tests else "Not applicable"}
+{execution_instruction}
 
 Investigate the source code and existing tests using the available
-MCP tools.
-
-{"Execute the explicitly requested tests using run_pytest. Then retrieve the actual execution output and summary." if run_tests else "Do not execute any tests. Analyze the code and provide suggested pytest test cases only."}
+read-only MCP tools.
 
 Identify missing scenarios, edge cases, and testing improvements.
 

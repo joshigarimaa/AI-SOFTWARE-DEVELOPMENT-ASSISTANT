@@ -9,6 +9,7 @@ from app.agents import testing_agent
 # MOCK SETUP
 # ---------------------------------
 
+
 def mock_testing_agent_setup(tool_names=None):
     if tool_names is None:
         tool_names = {
@@ -58,6 +59,7 @@ def mock_testing_agent_setup(tool_names=None):
 # SUCCESS TESTS
 # ---------------------------------
 
+
 @pytest.mark.anyio
 async def test_analyze_tests_success_without_execution():
     mock_adapter, mock_agent, _ = mock_testing_agent_setup()
@@ -81,7 +83,9 @@ async def test_analyze_tests_success_without_execution():
 
 
 @pytest.mark.anyio
-async def test_analyze_tests_success_with_execution():
+async def test_analyze_tests_success_with_execution_request():
+    """An execution request should still produce analysis only."""
+
     mock_adapter, mock_agent, _ = mock_testing_agent_setup()
 
     with (
@@ -107,6 +111,7 @@ async def test_analyze_tests_success_with_execution():
 # ---------------------------------
 # MCP TOOL SELECTION TESTS
 # ---------------------------------
+
 
 @pytest.mark.anyio
 async def test_execution_tools_excluded_when_execution_disabled():
@@ -140,7 +145,9 @@ async def test_execution_tools_excluded_when_execution_disabled():
 
 
 @pytest.mark.anyio
-async def test_execution_tools_included_when_execution_enabled():
+async def test_execution_tools_excluded_when_execution_requested():
+    """The LLM must never receive direct test execution tools."""
+
     mock_adapter, mock_agent, _ = mock_testing_agent_setup()
 
     with (
@@ -166,10 +173,11 @@ async def test_execution_tools_included_when_execution_enabled():
         "read_project_file",
         "search_project_files",
         "search_code",
-        "run_pytest",
-        "get_test_results",
-        "get_test_summary",
     }
+
+    assert "run_pytest" not in selected_names
+    assert "get_test_results" not in selected_names
+    assert "get_test_summary" not in selected_names
 
     mock_agent.ainvoke.assert_awaited_once()
 
@@ -177,6 +185,7 @@ async def test_execution_tools_included_when_execution_enabled():
 # ---------------------------------
 # VALIDATION TESTS
 # ---------------------------------
+
 
 @pytest.mark.anyio
 async def test_empty_file_path_raises_value_error():
@@ -186,7 +195,10 @@ async def test_empty_file_path_raises_value_error():
 
 @pytest.mark.anyio
 async def test_invalid_run_tests_type_raises_type_error():
-    with pytest.raises(TypeError, match="run_tests must be a boolean"):
+    with pytest.raises(
+        TypeError,
+        match="run_tests must be a boolean",
+    ):
         await testing_agent.analyze_tests(
             file_path="app/services/repository_service.py",
             run_tests="yes",
@@ -207,6 +219,7 @@ async def test_empty_test_path_raises_value_error():
 # MISSING MCP TOOL TEST
 # ---------------------------------
 
+
 @pytest.mark.anyio
 async def test_missing_mcp_tool_raises_runtime_error():
     available_tools = {
@@ -218,12 +231,15 @@ async def test_missing_mcp_tool_raises_runtime_error():
         tool_names=available_tools
     )
 
-    with patch(
-        "app.agents.testing_agent.MCPAdapter",
-        return_value=mock_adapter,
-    ), pytest.raises(
-        RuntimeError,
-        match="Required MCP tools are unavailable",
+    with (
+        patch(
+            "app.agents.testing_agent.MCPAdapter",
+            return_value=mock_adapter,
+        ),
+        pytest.raises(
+            RuntimeError,
+            match="Required MCP tools are unavailable",
+        ),
     ):
         await testing_agent.analyze_tests(
             file_path="app/services/repository_service.py"

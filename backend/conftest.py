@@ -1,8 +1,11 @@
+import os
 
 import pytest
 from app.database.test_session import TestingSessionLocal, test_engine
 from dotenv import dotenv_values
 from sqlalchemy import text
+
+os.environ.setdefault("APP_ENV", "test")
 
 
 @pytest.fixture(scope="session", autouse=True)
