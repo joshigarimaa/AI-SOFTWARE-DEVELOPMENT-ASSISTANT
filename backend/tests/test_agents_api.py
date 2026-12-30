@@ -82,14 +82,16 @@ def create_execution_record(
     output_data=None,
     error_message=None,
     conversation_id=10,
+    agent_name="project_manager",
+    task="Create a project plan",
 ):
     """Create a mock execution record matching the response schema."""
 
     return SimpleNamespace(
         id=1,
         conversation_id=conversation_id,
-        agent_name="project_manager",
-        task="Create a project plan",
+        agent_name=agent_name,
+        task=task,
         status=status,
         input_data=None,
         output_data=output_data,
@@ -170,26 +172,16 @@ def test_execute_agent_success(
         },
     )
 
-    assert response.status_code == 200
+    assert response.status_code == 200, response.text
     assert response.json()["status"] == "completed"
     assert response.json()["output_data"] == "Project plan generated"
     assert response.json()["conversation_id"] == 10
 
     memory_mocks["create"].assert_called_once()
-    memory_mocks["history"].assert_called_once_with(
-        db=client.app.dependency_overrides[get_db](),
-        conversation_id=10,
-        limit=10,
-    ) if False else None
-
+    memory_mocks["history"].assert_called_once()
     assert memory_mocks["save"].call_count == 2
 
     saved_messages = memory_mocks["save"].call_args_list
-
-    assert saved_messages[0].args == (
-        client.app.dependency_overrides[get_db]().__next__(),
-        10,
-    ) if False else True
 
     assert saved_messages[0].kwargs == {
         "role": "user",
@@ -251,7 +243,7 @@ def test_execute_agent_uses_existing_conversation(
         },
     )
 
-    assert response.status_code == 200
+    assert response.status_code == 200, response.text
 
     memory_mocks["get_active"].assert_called_once()
     memory_mocks["create"].assert_not_called()
@@ -358,7 +350,6 @@ def test_execute_agent_handles_unexpected_exception(
 
 def test_execute_agent_rejects_missing_conversation(
     client,
-    monkeypatch,
     memory_mocks,
 ):
     """Verify a nonexistent conversation returns HTTP 404."""
@@ -430,3 +421,155 @@ def test_execute_agent_rejects_invalid_requests(client, payload):
     )
 
     assert response.status_code == 422
+
+
+def test_execute_agent_waits_for_test_approval(
+    client,
+    db,
+    monkeypatch,
+    memory_mocks,
+):
+    """Verify test execution pauses and creates a linked approval."""
+
+    execution = create_execution_record(
+        agent_name="testing",
+        task="Run backend tests",
+    )
+
+    create_execution_mock = MagicMock(
+        return_value=execution
+    )
+
+    update_execution_mock = MagicMock(
+        return_value=create_execution_record(
+            status="awaiting_approval",
+            agent_name="testing",
+            task="Run backend tests",
+            output_data=(
+                "Agent analysis is complete. Test execution is waiting "
+                "for human approval. Approval ID: 25."
+            ),
+        )
+    )
+
+    create_approval_mock = MagicMock(
+        return_value=SimpleNamespace(id=25)
+    )
+
+    monkeypatch.setattr(
+        agents.agent_execution_service,
+        "create_agent_execution",
+        create_execution_mock,
+    )
+
+    monkeypatch.setattr(
+        agents.agent_execution_service,
+        "update_agent_execution",
+        update_execution_mock,
+    )
+
+    monkeypatch.setattr(
+        agents.approval_service,
+        "create_approval_request",
+        create_approval_mock,
+    )
+
+    graph_mock = AsyncMock(
+        return_value={
+            "__interrupt__": [
+                SimpleNamespace(
+                    value={
+                        "action_type": "run_tests",
+                        "test_path": ".",
+                    }
+                )
+            ]
+        }
+    )
+
+    monkeypatch.setattr(
+        agents.agent_graph,
+        "ainvoke",
+        graph_mock,
+    )
+
+    response = client.post(
+        "/agents/execute",
+        json={
+            "agent_type": "testing",
+            "task": "Run backend tests",
+            "run_tests": True,
+            "test_path": ".",
+        },
+    )
+
+    assert response.status_code == 200, (
+        f"API response: {response.text}"
+    )
+    assert response.json()["status"] == "awaiting_approval"
+    assert response.json()["approval_id"] == 25
+
+    create_execution_mock.assert_called_once()
+    create_approval_mock.assert_called_once()
+    graph_mock.assert_awaited_once()
+
+    approval_data = create_approval_mock.call_args.args[1]
+
+    assert approval_data.execution_id == execution.id
+    assert approval_data.action_type == "run_tests"
+    assert approval_data.action_payload == {
+        "test_path": "."
+    }
+
+    update_execution_mock.assert_called_once()
+
+    update_data = update_execution_mock.call_args.args[2]
+
+    assert update_data.status == "awaiting_approval"
+    assert update_data.completed_at is None
+    assert update_data.error_message is None
+
+    # The user message is saved, but no assistant completion message.
+    assert memory_mocks["save"].call_count == 1
+
+    # The mocked database should not need rollback.
+    db.rollback.assert_not_called()
+
+
+def test_execute_agent_rejects_invalid_interrupt_proposal():
+    """Verify unsupported interrupt actions are rejected."""
+
+    result = {
+        "__interrupt__": [
+            SimpleNamespace(
+                value={
+                    "action_type": "delete_files",
+                    "test_path": ".",
+                }
+            )
+        ]
+    }
+
+    with pytest.raises(
+        ValueError,
+        match="Unsupported approval action",
+    ):
+        agents.get_interrupt_proposal(result)
+
+
+def test_execute_agent_rejects_unsafe_test_path():
+    """Verify unsafe test paths cannot become approval requests."""
+
+    result = {
+        "__interrupt__": [
+            SimpleNamespace(
+                value={
+                    "action_type": "run_tests",
+                    "test_path": "../outside",
+                }
+            )
+        ]
+    }
+
+    with pytest.raises(ValueError):
+        agents.get_interrupt_proposal(result)

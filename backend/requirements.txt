@@ -24,3 +24,5 @@ langchain-text-splitters
 ruff
 radon
 bandit
+langgraph-checkpoint-postgres
+psycopg[binary,pool]

@@ -9,6 +9,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     func,
 )
 
@@ -24,6 +25,11 @@ class ApprovalRequest(Base):
         CheckConstraint(
             "status IN ('pending', 'approved', 'rejected', 'expired')",
             name="check_approval_request_status",
+        ),
+        UniqueConstraint(
+            "execution_id",
+            "action_type",
+            name="uq_approval_execution_action",
         ),
         Index(
             "ix_approval_requests_execution_status",

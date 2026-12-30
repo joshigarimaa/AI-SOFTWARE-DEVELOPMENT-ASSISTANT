@@ -1,9 +1,9 @@
+
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
 
 
-# Schema for creating an agent execution
 class AgentExecutionCreate(BaseModel):
     conversation_id: int | None = None
     agent_name: str
@@ -16,7 +16,6 @@ class AgentExecutionCreate(BaseModel):
     completed_at: datetime | None = None
 
 
-# Schema for updating an agent execution
 class AgentExecutionUpdate(BaseModel):
     conversation_id: int | None = None
     agent_name: str | None = None
@@ -29,7 +28,6 @@ class AgentExecutionUpdate(BaseModel):
     completed_at: datetime | None = None
 
 
-# Schema for agent execution response
 class AgentExecutionResponse(BaseModel):
     id: int
     conversation_id: int | None = None
@@ -42,5 +40,9 @@ class AgentExecutionResponse(BaseModel):
     started_at: datetime | None = None
     completed_at: datetime | None = None
     created_at: datetime | None = None
+
+    # Human-in-the-loop approval reference.
+    # This is response metadata, not a database column.
+    approval_id: int | None = None
 
     model_config = ConfigDict(from_attributes=True)

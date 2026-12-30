@@ -5,6 +5,7 @@ from app.database.models.agent_execution import AgentExecution
 from app.database.models.approval_request import ApprovalRequest
 from app.schemas.approval import ApprovalDecision, ApprovalRequestCreate
 from sqlalchemy import or_, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 
@@ -12,11 +13,11 @@ def create_approval_request(
     db: Session,
     request_data: ApprovalRequestCreate,
 ):
-    """Create a new pending approval request."""
+    """Create an idempotent pending approval request."""
 
     data = request_data.model_dump()
-
     execution_id = data.get("execution_id")
+    action_type = data["action_type"]
 
     if execution_id is not None:
         execution = (
@@ -27,6 +28,20 @@ def create_approval_request(
 
         if not execution:
             raise ValueError("Agent execution not found.")
+
+        existing = get_approval_for_execution(
+            db,
+            execution_id=execution_id,
+            action_type=action_type,
+        )
+
+        if existing:
+            if existing.action_payload != data["action_payload"]:
+                raise ValueError(
+                    "An approval already exists for this execution "
+                    "and action with a different payload."
+                )
+            return existing
 
     expires_at = data.get("expires_at")
 
@@ -47,6 +62,28 @@ def create_approval_request(
         db.commit()
         db.refresh(approval)
         return approval
+
+    except IntegrityError:
+        db.rollback()
+
+        # Another concurrent request may have created this approval.
+        if execution_id is not None:
+            existing = get_approval_for_execution(
+                db,
+                execution_id=execution_id,
+                action_type=action_type,
+            )
+
+            if existing:
+                if existing.action_payload != data["action_payload"]:
+                    raise ValueError(
+                        "An approval already exists for this execution "
+                        "and action with a different payload."
+                    )
+                return existing
+
+        raise
+
     except Exception:
         db.rollback()
         raise
@@ -58,6 +95,24 @@ def get_approval_request(db: Session, approval_id: int):
     return (
         db.query(ApprovalRequest)
         .filter(ApprovalRequest.id == approval_id)
+        .first()
+    )
+
+
+def get_approval_for_execution(
+    db: Session,
+    execution_id: int,
+    action_type: str,
+):
+    """Retrieve an approval for an execution and action type."""
+
+    return (
+        db.query(ApprovalRequest)
+        .filter(
+            ApprovalRequest.execution_id == execution_id,
+            ApprovalRequest.action_type == action_type,
+        )
+        .order_by(ApprovalRequest.created_at.desc())
         .first()
     )
 
@@ -125,7 +180,6 @@ def decide_approval_request(
 
     decision = decision_data.model_dump()
 
-    # Update only if the request is still pending and not expired.
     result = db.execute(
         update(ApprovalRequest)
         .where(
