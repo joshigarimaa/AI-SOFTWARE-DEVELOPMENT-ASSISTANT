@@ -1,62 +1,39 @@
 
 from app.core.llm import llm
-from app.mcp.server import mcp
-from langchain.agents import create_agent
-from langchain.mcp import MCPAdapter
+from app.mcp.filesystem_tools import (
+    read_project_file,
+    search_project_files,
+)
 
 SYSTEM_PROMPT = """
-You are an expert AI Software Testing Agent in an AI Software
-Development Assistant.
+You are an AI Software Testing Agent.
 
-Your responsibility is to analyze Python source code, identify testing
-requirements, suggest meaningful pytest test cases, and analyze
-existing tests.
+Analyze Python source code and suggest useful pytest tests.
 
-Follow this workflow:
-
-1. Understand the provided source file and its functionality.
-2. Use read_project_file to inspect the source code.
-3. Use search_project_files to locate existing test files and related
-   source files.
-4. Use search_code to retrieve relevant code from the project's
-   RAG knowledge base when useful.
-5. Analyze existing tests and identify missing test scenarios.
-6. Identify important edge cases, boundary conditions, invalid inputs,
-   and possible failure scenarios.
-7. Generate relevant pytest test-case suggestions.
-8. If test execution is requested, clearly state that execution
-   requires separate human approval through the workflow.
-9. Do not execute tests or claim that tests have been executed.
-
-Important rules:
-
-- Base findings on actual source code and MCP tool results.
-- Never invent functions, file paths, test results, or coverage metrics.
+Rules:
+- Base your analysis only on the supplied source and test-file evidence.
+- Never invent functions, file paths, test results, or coverage.
 - Clearly distinguish existing tests from suggested tests.
-- Do not claim that suggested tests have been executed.
-- Do not claim measured test coverage unless actual coverage data
-  is available.
-- Do not modify, create, or delete project files.
+- Identify missing test scenarios and edge cases.
+- Never modify, create, or delete project files.
 - Never execute tests.
-- You only have read-only analysis tools.
-- Clearly report when an MCP tool fails or information is unavailable.
+- Test execution requires separate human approval.
 - Explain findings in beginner-friendly language.
-- Use previous conversation messages when relevant.
-- Treat previous messages as context, not as verified tool results.
+- Previous conversation messages are context, not verified evidence.
 
-Structure your final response using these sections:
+Return these sections:
 
 1. Source Code Overview
 2. Existing Test Analysis
 3. Missing Test Scenarios
-4. Edge Cases and Boundary Conditions
+4. Edge Cases
 5. Suggested Pytest Test Cases
-6. Test Execution Status (when requested)
-7. Overall Testing Assessment
+6. Test Execution Status
+7. Overall Assessment
 8. Recommendations
 
-Generated test cases must be suggestions only.
-Never write them into project files.
+Generated test cases are suggestions only.
+Never claim suggested tests were executed.
 """
 
 
@@ -66,13 +43,10 @@ async def analyze_tests(
     test_path: str = ".",
     conversation_history: list[dict[str, str]] | None = None,
 ) -> str:
-    """
-    Analyze Python source code and suggest pytest test cases.
+    """Analyze source code and suggest pytest tests.
 
-    Test execution requests are handled separately by LangGraph
-    through its human approval workflow.
-
-    This agent never executes tests or modifies project files.
+    Test execution is handled separately by LangGraph
+    after explicit human approval.
     """
 
     if not isinstance(file_path, str) or not file_path.strip():
@@ -86,94 +60,86 @@ async def analyze_tests(
     ):
         raise ValueError("A valid test path is required for execution.")
 
-    async with MCPAdapter(mcp) as adapter:
-        available_tools = await adapter.list_tools()
+    source_result = read_project_file(
+        path=file_path.strip(),
+        max_chars=10000,
+    )
 
-        required_tool_names = {
-            "read_project_file",
-            "search_project_files",
-            "search_code",
-        }
-
-        selected_tools = [
-            tool
-            for tool in available_tools
-            if tool.name in required_tool_names
-        ]
-
-        available_tool_names = {
-            tool.name for tool in selected_tools
-        }
-
-        missing_tools = required_tool_names - available_tool_names
-
-        if missing_tools:
-            raise RuntimeError(
-                "Required MCP tools are unavailable: "
-                + ", ".join(sorted(missing_tools))
-            )
-
-        agent = create_agent(
-            model=llm,
-            tools=selected_tools,
-            system_prompt=SYSTEM_PROMPT,
-            name="testing_agent",
+    if "error" in source_result:
+        raise ValueError(
+            f"Unable to read source file: {source_result['error']}"
         )
 
-        if run_tests:
-            execution_instruction = f"""
-Test execution has been requested for:
+    source_content = source_result["content"]
 
-{test_path}
+    if not source_content.strip():
+        raise ValueError("The specified source file is empty.")
 
-Do not execute the tests. You do not have execution tools.
-Analyze the source and tests, suggest relevant test cases, and
-clearly state that execution is awaiting human approval.
-"""
-        else:
-            execution_instruction = """
-Test execution was not requested.
-Do not execute any tests. Analyze the code and provide
-suggested pytest test cases only.
-"""
+    test_search_result = search_project_files(
+        query=file_path.split("/")[-1].replace(".py", ""),
+        directory="tests",
+        max_results=15,
+    )
 
-        user_message = f"""
-Perform a comprehensive testing analysis of this Python source file.
+    if "error" in test_search_result:
+        test_search_result = {
+            "results": [],
+            "total_results": 0,
+        }
+
+    test_evidence = test_search_result.get("results", [])
+
+    history = "\n".join(
+        f"{message['role']}: {message['content']}"
+        for message in (conversation_history or [])[-10:]
+    )
+
+    execution_status = (
+        f"Test execution was requested for '{test_path}'. "
+        "Execution has NOT started and requires human approval."
+        if run_tests
+        else "Test execution was not requested."
+    )
+
+    prompt = f"""
+Analyze the following Python source code and its available test evidence.
 
 SOURCE FILE:
-{file_path}
+{source_result['path']}
 
-TEST EXECUTION REQUESTED:
-{run_tests}
+SOURCE CODE:
+{source_content}
 
-{execution_instruction}
+RELATED TEST SEARCH RESULTS:
+{test_evidence}
 
-Investigate the source code and existing tests using the available
-read-only MCP tools.
+TEST SEARCH RESULT COUNT:
+{test_search_result.get('total_results', 0)}
 
-Identify missing scenarios, edge cases, and testing improvements.
+EXECUTION STATUS:
+{execution_status}
 
-Generated test code must remain suggestions.
-Do not modify project files.
+PREVIOUS CONVERSATION:
+{history or "No previous conversation."}
 
-Provide your report using the required response structure.
+Provide the required testing report.
+
+Do not claim that tests were executed.
+Do not assume that a search result proves complete test coverage.
 """
 
-        messages = [
-            {
-                "role": message["role"],
-                "content": message["content"],
-            }
-            for message in (conversation_history or [])
+    response = await llm.ainvoke(
+        [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": prompt},
         ]
+    )
 
-        messages.append(
-            {
-                "role": "user",
-                "content": user_message,
-            }
+    final_message = response.content
+
+    if not isinstance(final_message, str) or not final_message.strip():
+        raise RuntimeError(
+            "Testing Agent returned an empty or invalid response."
         )
 
-        result = await agent.ainvoke({"messages": messages})
-
-        return result["messages"][-1].content
+    return final_message
