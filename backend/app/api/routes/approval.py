@@ -2,11 +2,16 @@
 from datetime import UTC, datetime
 from typing import Literal
 
+from app.api.routes.auth import get_current_user
+from app.core.permissions import require_permission
+from app.database.models.agent_execution import AgentExecution
+from app.database.models.conversation import Conversation
 from app.database.session import get_db
 from app.mcp.test_execution import _validate_test_path
 from app.schemas.agent_execution import AgentExecutionUpdate
 from app.schemas.approval import (
     ApprovalDecision,
+    ApprovalDecisionRequest,
     ApprovalRequestCreate,
     ApprovalResponse,
 )
@@ -23,10 +28,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from langgraph.types import Command
 from sqlalchemy.orm import Session
 
-router = APIRouter(
-    prefix="/approvals",
-    tags=["Approvals"],
-)
+router = APIRouter(prefix="/approvals", tags=["Approvals"])
 
 
 def get_application_graph(request: Request):
@@ -40,6 +42,49 @@ def get_application_graph(request: Request):
         )
 
     return graph
+
+
+def is_superuser(current_user) -> bool:
+    return bool(getattr(current_user, "is_superuser", False))
+
+
+def approval_belongs_to_user(
+    db: Session,
+    approval,
+    current_user,
+) -> bool:
+    """Check whether an approval belongs to the authenticated user."""
+
+    if approval.execution_id is None:
+        return approval.requested_by == current_user.username
+
+    owner_id = (
+        db.query(Conversation.user_id)
+        .join(
+            AgentExecution,
+            AgentExecution.conversation_id == Conversation.id,
+        )
+        .filter(AgentExecution.id == approval.execution_id)
+        .scalar()
+    )
+
+    return (
+        owner_id is not None
+        and str(owner_id) == str(current_user.id)
+    )
+
+
+def ensure_approval_access(db: Session, approval, current_user):
+    """Allow an owner or superuser to access an approval."""
+
+    if is_superuser(current_user):
+        return
+
+    if not approval_belongs_to_user(db, approval, current_user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have permission to access this approval.",
+        )
 
 
 def validate_pending_checkpoint(snapshot, approval):
@@ -177,7 +222,6 @@ async def resume_linked_approval(
     if not snapshot.next:
         validate_completed_checkpoint(snapshot, approval)
         result = snapshot.values
-
     else:
         validate_pending_checkpoint(snapshot, approval)
 
@@ -298,10 +342,8 @@ async def decide_linked_approval(
     try:
         snapshot = await graph.aget_state(config)
         validate_pending_checkpoint(snapshot, approval)
-
     except HTTPException:
         raise
-
     except (ValueError, TypeError) as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -314,7 +356,6 @@ async def decide_linked_approval(
             approval_id,
             decision_data,
         )
-
     except ValueError as exc:
         message = str(exc)
 
@@ -338,7 +379,6 @@ async def decide_linked_approval(
                 )
             except Exception as resume_exc:
                 db.rollback()
-
                 raise HTTPException(
                     status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                     detail={
@@ -355,10 +395,11 @@ async def decide_linked_approval(
                 detail=message,
             ) from exc
 
-        if "not found" in message.lower():
-            error_status = status.HTTP_404_NOT_FOUND
-        else:
-            error_status = status.HTTP_409_CONFLICT
+        error_status = (
+            status.HTTP_404_NOT_FOUND
+            if "not found" in message.lower()
+            else status.HTTP_409_CONFLICT
+        )
 
         raise HTTPException(
             status_code=error_status,
@@ -371,10 +412,8 @@ async def decide_linked_approval(
             db,
             decided_approval,
         )
-
     except Exception as exc:
         db.rollback()
-
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail={
@@ -387,7 +426,6 @@ async def decide_linked_approval(
         ) from exc
 
 
-# POST /approvals/
 @router.post(
     "/",
     response_model=ApprovalResponse,
@@ -396,28 +434,71 @@ async def decide_linked_approval(
 def create_approval(
     request_data: ApprovalRequestCreate,
     db: Session = Depends(get_db),
+    current_user=Depends(require_permission("approve_actions")),
 ):
+    """Create an approval request for the authenticated user."""
+
+    if request_data.execution_id is not None:
+        execution = (
+            db.query(AgentExecution)
+            .filter(
+                AgentExecution.id == request_data.execution_id
+            )
+            .first()
+        )
+
+        if execution is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Agent execution not found.",
+            )
+
+        owner_id = (
+            db.query(Conversation.user_id)
+            .filter(
+                Conversation.id == execution.conversation_id
+            )
+            .scalar()
+            if execution.conversation_id is not None
+            else None
+        )
+
+        if (
+            not is_superuser(current_user)
+            and (
+                owner_id is None
+                or str(owner_id) != str(current_user.id)
+            )
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You cannot create an approval for this execution.",
+            )
+
+    trusted_request = request_data.model_copy(
+        update={"requested_by": current_user.username}
+    )
+
     try:
         return approval_service.create_approval_request(
             db,
-            request_data,
+            trusted_request,
         )
     except ValueError as exc:
         message = str(exc)
 
-        if message == "Agent execution not found.":
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=message,
-            ) from exc
+        error_status = (
+            status.HTTP_404_NOT_FOUND
+            if message == "Agent execution not found."
+            else status.HTTP_422_UNPROCESSABLE_ENTITY
+        )
 
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=error_status,
             detail=message,
         ) from exc
 
 
-# GET /approvals/
 @router.get(
     "/",
     response_model=list[ApprovalResponse],
@@ -431,15 +512,26 @@ def get_all_approvals(
     ] | None = Query(default=None, alias="status"),
     execution_id: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
 ):
-    return approval_service.get_all_approval_requests(
+    """List approvals belonging to the authenticated user."""
+
+    approvals = approval_service.get_all_approval_requests(
         db,
         status=approval_status,
         execution_id=execution_id,
     )
 
+    if is_superuser(current_user):
+        return approvals
 
-# GET /approvals/{approval_id}
+    return [
+        item
+        for item in approvals
+        if approval_belongs_to_user(db, item, current_user)
+    ]
+
+
 @router.get(
     "/{approval_id}",
     response_model=ApprovalResponse,
@@ -447,43 +539,63 @@ def get_all_approvals(
 def get_approval(
     approval_id: int,
     db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
 ):
+    """Retrieve an approval only if the user owns it."""
+
     approval = approval_service.get_approval_request(
         db,
         approval_id,
     )
 
-    if not approval:
+    if approval is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Approval request not found.",
         )
 
+    ensure_approval_access(db, approval, current_user)
     return approval
 
 
-# POST /approvals/{approval_id}/decision
 @router.post(
     "/{approval_id}/decision",
     response_model=ApprovalResponse,
 )
 async def decide_approval(
     approval_id: int,
-    decision_data: ApprovalDecision,
+    decision_data: ApprovalDecisionRequest,
     request: Request,
     db: Session = Depends(get_db),
+    current_user=Depends(require_permission("approve_actions")),
 ):
+    """Decide an approval using the authenticated user's identity."""
+
     approval = approval_service.get_approval_request(
         db,
         approval_id,
     )
 
-    if approval is None or approval.execution_id is None:
+    if approval is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Approval request not found.",
+        )
+
+    ensure_approval_access(db, approval, current_user)
+
+    trusted_decision = ApprovalDecision(
+        decision=decision_data.decision,
+        decided_by=current_user.username,
+        decision_comment=decision_data.decision_comment,
+    )
+
+    if approval.execution_id is None:
         try:
             return approval_service.decide_approval_request(
                 db,
                 approval_id,
-                decision_data,
+                trusted_decision,
             )
         except ValueError as exc:
             message = str(exc)
@@ -504,14 +616,12 @@ async def decide_approval(
 
     try:
         with execution_resume_lock(execution_id):
-            # Re-read the approval after acquiring the lock.
             return await decide_linked_approval(
                 approval_id,
-                decision_data,
+                trusted_decision,
                 request,
                 db,
             )
-
     except ExecutionLockUnavailable as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -519,7 +629,6 @@ async def decide_approval(
         ) from exc
 
 
-# POST /approvals/{approval_id}/resume
 @router.post(
     "/{approval_id}/resume",
     response_model=ApprovalResponse,
@@ -528,19 +637,22 @@ async def retry_approval_resume(
     approval_id: int,
     request: Request,
     db: Session = Depends(get_db),
+    current_user=Depends(require_permission("approve_actions")),
 ):
-    """Recover a decided approval while holding its execution lock."""
+    """Recover a decided approval belonging to the authenticated user."""
 
     approval = approval_service.get_approval_request(
         db,
         approval_id,
     )
 
-    if not approval:
+    if approval is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Approval request not found.",
         )
+
+    ensure_approval_access(db, approval, current_user)
 
     if approval.execution_id is None:
         raise HTTPException(
@@ -552,18 +664,18 @@ async def retry_approval_resume(
 
     try:
         with execution_resume_lock(execution_id):
-            # Refresh after acquiring the lock to avoid stale status.
             approval = approval_service.get_approval_request(
                 db,
                 approval_id,
             )
 
-            if not approval:
+            if approval is None:
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND,
                     detail="Approval request not found.",
                 )
 
+            ensure_approval_access(db, approval, current_user)
             db.refresh(approval)
 
             if approval.execution_id != execution_id:
@@ -588,13 +700,10 @@ async def retry_approval_resume(
                     db,
                     approval,
                 )
-
             except HTTPException:
                 raise
-
             except Exception as exc:
                 db.rollback()
-
                 raise HTTPException(
                     status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                     detail=(
