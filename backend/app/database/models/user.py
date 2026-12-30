@@ -7,6 +7,7 @@ from sqlalchemy import (
     String,
     func,
 )
+from sqlalchemy.orm import relationship
 
 from app.database.base import Base
 
@@ -51,4 +52,10 @@ class User(Base):
         nullable=False,
         server_default=func.now(),
         onupdate=func.now(),
+    )
+
+    roles = relationship(
+        "Role",
+        secondary="user_roles",
+        back_populates="users",
     )

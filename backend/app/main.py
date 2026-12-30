@@ -19,6 +19,7 @@ from app.api.routes.health import router as health_router
 from app.api.routes.issue import router as issue_router
 from app.api.routes.message import router as message_router
 from app.api.routes.rag import router as rag_router
+from app.api.routes.rbac import router as rbac_router
 from app.api.routes.repository import router as repository_router
 from app.database.connection import engine
 from app.graph.checkpointer import postgres_checkpointer
@@ -75,7 +76,7 @@ app.include_router(conversation_router)
 app.include_router(message_router)
 app.include_router(rag_router)
 app.include_router(auth_router)
-
+app.include_router(rbac_router)
 
 @app.get("/")
 def home():
